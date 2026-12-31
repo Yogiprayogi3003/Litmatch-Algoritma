@@ -41,9 +41,60 @@ class FloatingBubbleService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
-    private fun overlayType(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+    private fun overlayType(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else WindowManager.LayoutParams.TYPE_PHONE
+    }
+
+    private fun candidateSummary(): String {
+        val names = linkedMapOf(
+            "princess" to "👸 Putri", "boxing" to "🥊 Sarung tinju",
+            "balloons" to "🎈 Balon", "ring" to "🛟 Pelampung",
+            "bear" to "🧸 Boneka beruang", "camera" to "📸 Kamera",
+            "crown" to "👑 Mahkota", "icecream" to "🍦 Es krim"
+        )
+        return try {
+            val raw = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+                .getString("flutter.litmatch-algoritma-v1", null) ?: return "Belum ada hasil. Buka aplikasi untuk mulai mencatat."
+            val array = org.json.JSONArray(raw)
+            if (array.length() == 0) return "Belum ada hasil. Buka aplikasi untuk mulai mencatat."
+            val history = (0 until array.length()).mapNotNull { i ->
+                array.optJSONObject(i)?.optString("id")?.takeIf { names.containsKey(it) }
+            }
+            if (history.isEmpty()) return "Belum ada hasil yang valid."
+            val counts = names.keys.associateWith { id -> history.count { it == id } }
+            val recent = names.keys.associateWith { 0.0 }.toMutableMap()
+            val transitions = names.keys.associateWith { 0 }.toMutableMap()
+            history.forEachIndexed { index, id ->
+                recent[id] = (recent[id] ?: 0.0) + Math.pow(0.965, (history.size - 1 - index).toDouble())
+            }
+            val last = history.last()
+            var transitionTotal = 0
+            for (i in 0 until history.size - 1) {
+                if (history[i] == last) {
+                    val next = history[i + 1]
+                    transitions[next] = (transitions[next] ?: 0) + 1
+                    transitionTotal++
+                }
+            }
+            val maxRecent = (recent.values.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
+            val maxCount = (counts.values.maxOrNull() ?: 1).coerceAtLeast(1)
+            val maxTransition = (transitions.values.maxOrNull() ?: 1).coerceAtLeast(1)
+            names.keys.map { id ->
+                val countScore = (counts[id] ?: 0).toDouble() / maxCount
+                val transitionScore = if (transitionTotal > 0)
+                    (transitions[id] ?: 0).toDouble() / maxTransition else countScore
+                val score = 0.55 * ((recent[id] ?: 0.0) / maxRecent) +
+                    0.30 * transitionScore + 0.15 * countScore
+                Pair(id, score)
+            }.sortedByDescending { it.second }.take(3).mapIndexed { index, item ->
+                "${index + 1}. ${names[item.first]} — ${"%.1f".format(item.second * 100)}%"
+            }.joinToString("\n")
+        } catch (_: Exception) {
+            "Tidak dapat membaca riwayat. Buka aplikasi utama untuk memeriksa data."
+        }
+    }
 
     private fun showBubble() {
         if (bubble != null) return
@@ -110,7 +161,7 @@ class FloatingBubbleService : Service() {
             typeface = Typeface.DEFAULT_BOLD
         })
         container.addView(TextView(this).apply {
-            text = "Floating aktif. Buka aplikasi Litmatch Algoritma untuk melihat 3 kandidat terbaru dan mencatat hasil."
+            text = "3 kandidat berikutnya (estimasi):\n${candidateSummary()}\n\nKetuk Buka aplikasi untuk mencatat hasil."
             textSize = 13f
             setTextColor(Color.LTGRAY)
             setPadding(0, dp(8), 0, dp(10))
