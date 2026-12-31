@@ -161,93 +161,79 @@ class FloatingBubbleService : Service() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(12))
-            background = rounded(Color.rgb(32, 27, 57), dp(18).toFloat())
-            elevation = dp(12).toFloat()
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(Color.rgb(32, 27, 57), dp(16).toFloat())
+            elevation = dp(10).toFloat()
         }
         content.addView(TextView(this).apply {
             text = "🔮 Litmatch Algoritma"
-            textSize = 16f
+            textSize = 14f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
         })
         candidateText = TextView(this).apply {
-            text = "3 kandidat berikutnya (estimasi):\n${candidateSummary()}"
-            textSize = 13f
+            text = "3 kandidat: ${candidateSummary()}"
+            textSize = 12f
             setTextColor(Color.LTGRAY)
-            setPadding(0, dp(8), 0, dp(10))
+            setPadding(0, dp(5), 0, dp(7))
         }
         content.addView(candidateText)
         content.addView(TextView(this).apply {
-            text = "Catat hasil terbaru"
-            textSize = 14f
+            text = "Catat hasil (ketuk simbol)"
+            textSize = 12f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(8), 0, dp(5))
+            setPadding(0, dp(3), 0, dp(5))
         })
         latestText = TextView(this).apply {
-            text = "Ketuk simbol hasil yang muncul. Hasil langsung tersimpan."
-            textSize = 12f
-            setTextColor(Color.LTGRAY)
-            setPadding(0, 0, 0, dp(8))
+            text = ""
+            textSize = 11f
+            setTextColor(Color.rgb(190, 235, 200))
         }
         content.addView(latestText)
 
         val symbolNames = linkedMapOf(
-            "princess" to "👸 Putri", "boxing" to "🥊 Tinju",
-            "balloons" to "🎈 Balon", "ring" to "🛟 Pelampung",
-            "bear" to "🧸 Beruang", "camera" to "📸 Kamera",
-            "crown" to "👑 Mahkota", "icecream" to "🍦 Es krim"
+            "princess" to "👸", "boxing" to "🥊",
+            "balloons" to "🎈", "ring" to "🛟",
+            "bear" to "🧸", "camera" to "📸",
+            "crown" to "👑", "icecream" to "🍦"
         )
-        symbolNames.entries.chunked(2).forEach { pair ->
+        symbolNames.entries.chunked(4).forEach { group ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                gravity = Gravity.CENTER
             }
-            pair.forEach { (id, label) ->
-                row.addView(actionButton(label) {
-                    saveResult(id, label)
+            group.forEach { (id, emoji) ->
+                row.addView(actionButton(emoji) {
+                    saveResult(id, emoji)
+                }.apply {
+                    textSize = 20f
+                    contentDescription = "Catat hasil $emoji"
                 }, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                    marginEnd = dp(5)
-                    bottomMargin = dp(6)
+                    marginEnd = dp(4)
+                    bottomMargin = dp(4)
                 })
-            }
-            if (pair.size == 1) {
-                row.addView(View(this), LinearLayout.LayoutParams(0, dp(42), 1f))
             }
             content.addView(row)
         }
-
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(6), 0, 0)
-        }
-        actions.addView(actionButton("Tutup panel") {
+        content.addView(actionButton("Tutup panel") {
             removePanel()
-        }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        actions.addView(actionButton("Matikan bubble") {
-            stopSelf()
-        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(8) })
-        content.addView(actions)
+        }, LinearLayout.LayoutParams(-1, dp(36)).apply {
+            topMargin = dp(3)
+        })
 
-        val scroll = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            addView(content)
-        }
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
-        val panelWidth = (screenWidth - dp(24)).coerceAtLeast(dp(250))
-        val panelHeight = (screenHeight - dp(100)).coerceAtLeast(dp(300)).coerceAtMost(dp(440))
-        val container: View = scroll
+        val panelWidth = (screenWidth - dp(24)).coerceAtMost(dp(290)).coerceAtLeast(dp(240))
+        val container: View = content
         val params = WindowManager.LayoutParams(
-            panelWidth, panelHeight, overlayType(),
+            panelWidth, WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(12)
-            val proposedY = bubbleParams.y + dp(66)
-            y = proposedY.coerceAtMost((screenHeight - panelHeight - dp(24)).coerceAtLeast(dp(24)))
+            x = (bubbleParams.x - dp(110)).coerceIn(dp(8), (screenWidth - panelWidth - dp(8)).coerceAtLeast(dp(8)))
+            y = (bubbleParams.y + dp(66)).coerceAtMost((screenHeight - dp(330)).coerceAtLeast(dp(24)))
         }
         panel = container
         panelParams = params
@@ -262,8 +248,8 @@ class FloatingBubbleService : Service() {
             val history = if (old.isNullOrBlank()) org.json.JSONArray() else org.json.JSONArray(old)
             history.put(org.json.JSONObject().put("id", symbolId).put("time", System.currentTimeMillis()))
             prefs.edit().putString(key, history.toString()).apply()
-            candidateText?.text = "3 kandidat berikutnya (estimasi):\n${candidateSummary()}"
-            latestText?.text = "Tersimpan otomatis: ${label}"
+            candidateText?.text = "3 kandidat: ${candidateSummary()}"
+            latestText?.text = "Tersimpan: ${label}"
         } catch (_: Exception) {
             latestText?.text = "Gagal menyimpan hasil. Coba lagi."
         }
