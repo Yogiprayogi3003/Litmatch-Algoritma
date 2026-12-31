@@ -1,27 +1,27 @@
-# Litmatch Algoritma
+# Litmatch Algoritma — Flutter
 
-Aplikasi web statis untuk mencatat hasil simbol pada roda Litmatch, menghitung frekuensi, melihat riwayat, dan menampilkan tiga kandidat berbasis heuristik statistik.
+Aplikasi Android Flutter untuk mencatat hasil simbol secara manual, melihat statistik frekuensi, dan menampilkan tiga kandidat berbasis heuristik.
 
 ## Fitur
-- Input manual 8 simbol dari tampilan yang dicontohkan.
-- Penyimpanan otomatis di `localStorage` browser.
-- Hitung frekuensi total dan tampilkan 3 kandidat berikutnya.
-- Bobot analisis: frekuensi berbobot recency (55%), transisi setelah hasil terakhir (30%), dan frekuensi keseluruhan (15%). Jika belum ada transisi, komponen transisi menggunakan frekuensi total.
+- Input manual delapan simbol: Putri, Sarung tinju, Balon, Pelampung, Boneka beruang, Kamera, Mahkota, dan Es krim.
+- Penyimpanan lokal otomatis menggunakan SharedPreferences.
+- Analisis tiga kandidat dengan bobot recency 55%, transisi 30%, dan frekuensi keseluruhan 15%.
 - Hapus hasil individual atau seluruh riwayat.
-- Ekspor dan impor cadangan JSON.
-- Responsif untuk ponsel dan desktop; tanpa dependensi eksternal.
+- Ekspor backup melalui menu berbagi dan impor file JSON.
+- Antarmuka responsif bergaya gelap dan dapat digunakan offline.
 
-## Menjalankan
-Buka `index.html` di browser, atau jalankan server statis lokal:
+## Jalankan lokal
+Pasang Flutter SDK, lalu:
 
 ```bash
-python -m http.server 8000
+flutter pub get
+flutter run
 ```
 
-Lalu buka `http://localhost:8000`.
+## Build APK otomatis
+Workflow GitHub Actions berada di `.github/workflows/build-apk.yml`. Workflow berjalan saat ada push perubahan pada source Flutter atau dapat dijalankan manual melalui **Actions → Build Android APK → Run workflow**.
 
-## Catatan penting
-Ini bukan integrasi ke server Litmatch dan tidak membaca hasil secara otomatis dari aplikasi Litmatch. Hasil perlu dimasukkan manual. Kandidat adalah peringkat heuristik dari riwayat yang dimasukkan, bukan prediksi pasti dan bukan akses ke algoritma internal Litmatch. Data tersimpan hanya di browser/perangkat yang digunakan; gunakan Ekspor JSON untuk cadangan atau pemindahan.
+Setelah workflow selesai, unduh APK dari bagian **Artifacts** pada halaman run. File artifact bernama `litmatch-algoritma-release-apk`.
 
-## GitHub Pages
-Setelah mengunggah isi folder ke repository GitHub, buka **Settings → Pages**, pilih **Deploy from a branch**, pilih `main` dan folder `/ (root)`, lalu simpan.
+## Catatan
+Aplikasi tidak terhubung ke server Litmatch dan tidak membaca hasil secara otomatis. Kandidat adalah estimasi statistik berdasarkan riwayat input, bukan prediksi pasti atau akses ke algoritma internal Litmatch. Data tersimpan di perangkat; ekspor JSON untuk memindahkan atau mencadangkan data.
