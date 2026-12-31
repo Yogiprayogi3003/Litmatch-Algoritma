@@ -49,7 +49,51 @@ class _DashboardState extends State<Dashboard> {
   double pow(double a,int b){var x=1.0;for(var i=0;i<b;i++)x*=a;return x;}
   Future<void> exportData() async {final data=jsonEncode({'version':1,'history':history.map((e)=>e.toJson()).toList()});await Share.share(data,subject:'Backup Litmatch Algoritma JSON');}
   Future<void> importData() async {final r=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json'],withData:true);if(r==null)return;try{final decoded=jsonDecode(utf8.decode(r.files.single.bytes!));final list=(decoded is Map?decoded['history']:decoded) as List;final imported=list.map(ResultEntry.fromJson).whereType<ResultEntry>().toList();setState(()=>history=imported);await save();if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('${imported.length} hasil berhasil diimpor')));}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('File JSON tidak valid')));}}
-  @override Widget build(BuildContext context){final c=counts,p=candidates;return Scaffold(appBar:AppBar(title:const Text('🎡 Litmatch Algoritma',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(tooltip:'Ekspor backup',onPressed:exportData,icon:const Icon(Icons.ios_share))]),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
+  void _showFloatingMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: const Color(0xff211b3d),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(left: 8, bottom: 8),
+                child: Text('Menu Litmatch Algoritma',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ),
+              ListTile(
+                leading: const Icon(Icons.add_circle_outline, color: Color(0xffcbbaff)),
+                title: const Text('Simpan hasil terpilih'),
+                subtitle: const Text('Catat simbol yang dipilih saat ini'),
+                onTap: () { Navigator.pop(sheetContext); add(); },
+              ),
+              ListTile(
+                leading: const Icon(Icons.file_download_outlined),
+                title: const Text('Impor data JSON'),
+                onTap: () { Navigator.pop(sheetContext); importData(); },
+              ),
+              ListTile(
+                leading: const Icon(Icons.ios_share),
+                title: const Text('Ekspor / backup JSON'),
+                onTap: () { Navigator.pop(sheetContext); exportData(); },
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                title: const Text('Hapus seluruh riwayat'),
+                onTap: () { Navigator.pop(sheetContext); clear(); },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+  @override Widget build(BuildContext context){final c=counts,p=candidates;return Scaffold(floatingActionButton:FloatingActionButton.extended(onPressed:_showFloatingMenu,icon:const Icon(Icons.menu_open),label:const Text('Menu')),appBar:AppBar(title:const Text('🎡 Litmatch Algoritma',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(tooltip:'Ekspor backup',onPressed:exportData,icon:const Icon(Icons.ios_share))]),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
     Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Catat hasil terbaru',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:12),DropdownButtonFormField<String>(value:selected,decoration:const InputDecoration(labelText:'Pilih simbol',border:OutlineInputBorder()),items:symbols.map((s)=>DropdownMenuItem(value:s.id,child:Text('${s.emoji}  ${s.name}'))).toList(),onChanged:(v)=>setState(()=>selected=v??selected)),const SizedBox(height:12),SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:add,icon:const Icon(Icons.add),label:const Text('Simpan hasil'))),const SizedBox(height:12),Row(children:[_stat('Total', '${history.length}'),_stat('Simbol muncul','${c.values.where((v)=>v>0).length}/8'),_stat('Terakhir',history.isEmpty?'—':item(history.last.id).emoji)])]))),
     const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('🔮 3 kandidat berikutnya',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:10),if(p.isEmpty)const Text('Tambahkan hasil untuk mulai menghitung kandidat.') else ...p.asMap().entries.map((e)=>ListTile(leading:CircleAvatar(child:Text('${e.key+1}')),title:Text('${(e.value['item'] as SymbolItem).emoji}  ${(e.value['item'] as SymbolItem).name}'),subtitle:LinearProgressIndicator(value:e.value['score'] as double),trailing:Text('${((e.value['score'] as double)*100).toStringAsFixed(1)}%'))),const Text('Estimasi heuristik dari frekuensi berbobot recency (55%), transisi (30%), dan frekuensi keseluruhan (15%). Bukan prediksi pasti atau akses algoritma internal Litmatch.',style:TextStyle(fontSize:12,color:Colors.white60))]))),
     const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('📊 Frekuensi simbol',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:10),GridView.count(crossAxisCount:4,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),children:symbols.map((s)=>Column(mainAxisSize:MainAxisSize.min,children:[Text(s.emoji,style:const TextStyle(fontSize:26)),Text('${c[s.id]}',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),Text(s.name,textAlign:TextAlign.center,style:const TextStyle(fontSize:10))])).toList())]))),
