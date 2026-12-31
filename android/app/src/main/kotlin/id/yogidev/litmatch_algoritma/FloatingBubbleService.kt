@@ -27,7 +27,7 @@ class FloatingBubbleService : Service() {
     private lateinit var bubbleParams: WindowManager.LayoutParams
     private var panelParams: WindowManager.LayoutParams? = null
     private var candidateText: TextView? = null
-    private var selectedSymbol = "princess"
+    private var latestText: TextView? = null
     private var downX = 0f
     private var downY = 0f
     private var startX = 0
@@ -159,13 +159,13 @@ class FloatingBubbleService : Service() {
             removePanel()
             return
         }
-        val container = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(12))
             background = rounded(Color.rgb(32, 27, 57), dp(18).toFloat())
             elevation = dp(12).toFloat()
         }
-        container.addView(TextView(this).apply {
+        content.addView(TextView(this).apply {
             text = "🔮 Litmatch Algoritma"
             textSize = 16f
             setTextColor(Color.WHITE)
@@ -175,97 +175,96 @@ class FloatingBubbleService : Service() {
             text = "3 kandidat berikutnya (estimasi):\n${candidateSummary()}"
             textSize = 13f
             setTextColor(Color.LTGRAY)
-            setPadding(0, dp(8), 0, dp(8))
+            setPadding(0, dp(8), 0, dp(10))
         }
-        container.addView(candidateText)
-
-        container.addView(TextView(this).apply {
+        content.addView(candidateText)
+        content.addView(TextView(this).apply {
             text = "Catat hasil terbaru"
             textSize = 14f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(8), 0, dp(6))
+            setPadding(0, dp(8), 0, dp(5))
         })
+        latestText = TextView(this).apply {
+            text = "Ketuk simbol hasil yang muncul. Hasil langsung tersimpan."
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, 0, 0, dp(8))
+        }
+        content.addView(latestText)
+
         val symbolNames = linkedMapOf(
             "princess" to "👸 Putri", "boxing" to "🥊 Tinju",
             "balloons" to "🎈 Balon", "ring" to "🛟 Pelampung",
             "bear" to "🧸 Beruang", "camera" to "📸 Kamera",
             "crown" to "👑 Mahkota", "icecream" to "🍦 Es krim"
         )
-        val symbolRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        symbolNames.forEach { (id, label) ->
-            symbolRow.addView(actionButton(label) {
-                selectedSymbol = id
-                refreshSymbolSelection(symbolRow, symbolNames)
-            }, LinearLayout.LayoutParams(dp(88), dp(42)).apply {
-                marginEnd = dp(5)
-            })
-        }
-        val symbolScroll = ScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(symbolRow)
-        }
-        container.addView(symbolScroll)
-        refreshSymbolSelection(symbolRow, symbolNames)
-        container.addView(actionButton("＋ Simpan hasil") {
-            saveSelectedResult()
-        }, LinearLayout.LayoutParams(-1, dp(44)).apply {
-            topMargin = dp(8)
-            bottomMargin = dp(8)
-        })
-
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(actionButton("Buka aplikasi") {
-            val launch = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        symbolNames.entries.chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
             }
-            if (launch != null) startActivity(launch)
+            pair.forEach { (id, label) ->
+                row.addView(actionButton(label) {
+                    saveResult(id, label)
+                }, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                    marginEnd = dp(5)
+                    bottomMargin = dp(6)
+                })
+            }
+            if (pair.size == 1) {
+                row.addView(View(this), LinearLayout.LayoutParams(0, dp(42), 1f))
+            }
+            content.addView(row)
+        }
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        actions.addView(actionButton("Tutup panel") {
             removePanel()
         }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        actions.addView(actionButton("Tutup bubble") {
+        actions.addView(actionButton("Matikan bubble") {
             stopSelf()
         }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(8) })
-        container.addView(actions)
+        content.addView(actions)
 
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(content)
+        }
+        val screenWidth = resources.displayMetrics.widthPixels
+        val screenHeight = resources.displayMetrics.heightPixels
+        val panelWidth = (screenWidth - dp(24)).coerceAtLeast(dp(250))
+        val panelHeight = (screenHeight - dp(100)).coerceAtLeast(dp(300))
+        val container: View = scroll
         val params = WindowManager.LayoutParams(
-            dp(280), WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
+            panelWidth, panelHeight, overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (bubbleParams.x - dp(110)).coerceAtLeast(dp(8))
-            y = (bubbleParams.y + dp(66)).coerceAtMost(resources.displayMetrics.heightPixels - dp(180))
+            x = dp(12)
+            val proposedY = bubbleParams.y + dp(66)
+            y = proposedY.coerceAtMost((screenHeight - panelHeight - dp(24)).coerceAtLeast(dp(24)))
         }
         panel = container
         panelParams = params
         windowManager.addView(container, params)
     }
 
-    private fun refreshSymbolSelection(row: LinearLayout, names: Map<String, String>) {
-        for (index in 0 until row.childCount) {
-            val id = names.keys.elementAt(index)
-            val button = row.getChildAt(index) as? TextView ?: continue
-            button.background = rounded(
-                if (id == selectedSymbol) Color.rgb(119, 83, 224) else Color.rgb(55, 49, 77),
-                dp(10).toFloat()
-            )
-        }
-    }
-
-    private fun saveSelectedResult() {
+    private fun saveResult(symbolId: String, label: String) {
         try {
             val prefs = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
             val key = "flutter.litmatch-algoritma-v1"
             val old = prefs.getString(key, null)
             val history = if (old.isNullOrBlank()) org.json.JSONArray() else org.json.JSONArray(old)
-            history.put(org.json.JSONObject().put("id", selectedSymbol).put("time", System.currentTimeMillis()))
+            history.put(org.json.JSONObject().put("id", symbolId).put("time", System.currentTimeMillis()))
             prefs.edit().putString(key, history.toString()).apply()
             candidateText?.text = "3 kandidat berikutnya (estimasi):\n${candidateSummary()}"
         } catch (_: Exception) {
-            candidateText?.text = "Gagal menyimpan hasil. Coba buka aplikasi utama."
+            latestText?.text = "Gagal menyimpan hasil. Coba lagi."
         }
     }
 
