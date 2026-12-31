@@ -26,8 +26,19 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Preserve native Android overlay files
+        run: |
+          mkdir -p /tmp/litmatch-native
+          cp android/app/src/main/AndroidManifest.xml /tmp/litmatch-native/AndroidManifest.xml
+          cp android/app/src/main/kotlin/id/yogidev/litmatch_algoritma/MainActivity.kt /tmp/litmatch-native/MainActivity.kt
+          cp android/app/src/main/kotlin/id/yogidev/litmatch_algoritma/FloatingBubbleService.kt /tmp/litmatch-native/FloatingBubbleService.kt
       - name: Generate Android platform files
         run: flutter create --platforms=android --org id.yogidev .
+      - name: Restore native Android overlay files
+        run: |
+          cp /tmp/litmatch-native/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          cp /tmp/litmatch-native/MainActivity.kt android/app/src/main/kotlin/id/yogidev/litmatch_algoritma/MainActivity.kt
+          cp /tmp/litmatch-native/FloatingBubbleService.kt android/app/src/main/kotlin/id/yogidev/litmatch_algoritma/FloatingBubbleService.kt
       - name: Set Android compile SDK to 36
         run: sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts
       - name: Remove generated template test
