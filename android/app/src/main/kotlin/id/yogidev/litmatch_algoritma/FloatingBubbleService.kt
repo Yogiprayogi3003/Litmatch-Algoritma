@@ -237,7 +237,7 @@ class FloatingBubbleService : Service() {
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
         val panelWidth = (screenWidth - dp(24)).coerceAtLeast(dp(250))
-        val panelHeight = (screenHeight - dp(100)).coerceAtLeast(dp(300))
+        val panelHeight = (screenHeight - dp(100)).coerceAtLeast(dp(300)).coerceAtMost(dp(440))
         val container: View = scroll
         val params = WindowManager.LayoutParams(
             panelWidth, panelHeight, overlayType(),
@@ -263,6 +263,7 @@ class FloatingBubbleService : Service() {
             history.put(org.json.JSONObject().put("id", symbolId).put("time", System.currentTimeMillis()))
             prefs.edit().putString(key, history.toString()).apply()
             candidateText?.text = "3 kandidat berikutnya (estimasi):\n${candidateSummary()}"
+            latestText?.text = "Tersimpan otomatis: ${label}"
         } catch (_: Exception) {
             latestText?.text = "Gagal menyimpan hasil. Coba lagi."
         }
