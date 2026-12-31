@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:file_picker/file_picker.dart';
@@ -26,6 +27,40 @@ class LitmatchApp extends StatelessWidget { const LitmatchApp({super.key});
 class Dashboard extends StatefulWidget { const Dashboard({super.key}); @override State<Dashboard> createState()=>_DashboardState(); }
 class _DashboardState extends State<Dashboard> {
   static const storageKey='litmatch-algoritma-v1';
+  static const MethodChannel _floatingChannel = MethodChannel('id.yogidev.litmatch_algoritma/floating_bubble');
+
+  Future<void> _enableFloatingBubble() async {
+    try {
+      final allowed = await _floatingChannel.invokeMethod<bool>('hasOverlayPermission') ?? false;
+      if (!allowed) {
+        final granted = await _floatingChannel.invokeMethod<bool>('requestOverlayPermission') ?? false;
+        if (!granted) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Izin tampil di atas aplikasi lain belum diberikan.')));
+          return;
+        }
+      }
+      await _floatingChannel.invokeMethod<void>('startFloatingBubble');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Floating bubble aktif. Anda bisa membuka Litmatch.')));
+    } on PlatformException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message ?? 'Gagal mengaktifkan floating bubble')));
+    }
+  }
+
+  Future<void> _disableFloatingBubble() async {
+    try {
+      await _floatingChannel.invokeMethod<void>('stopFloatingBubble');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Floating bubble dihentikan.')));
+    } on PlatformException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message ?? 'Gagal menghentikan floating bubble')));
+    }
+  }
+
+
   List<ResultEntry> history=[]; String selected=symbols.first.id; bool loading=true;
   SymbolItem item(String id)=>symbols.firstWhere((s)=>s.id==id);
   @override void initState(){super.initState();load();}
@@ -93,7 +128,7 @@ class _DashboardState extends State<Dashboard> {
       ),
     );
   }
-  @override Widget build(BuildContext context){final c=counts,p=candidates;return Scaffold(floatingActionButton:FloatingActionButton.extended(onPressed:_showFloatingMenu,icon:const Icon(Icons.menu_open),label:const Text('Menu')),appBar:AppBar(title:const Text('🎡 Litmatch Algoritma',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(tooltip:'Ekspor backup',onPressed:exportData,icon:const Icon(Icons.ios_share))]),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
+  @override Widget build(BuildContext context){final c=counts,p=candidates;return Scaffold(floatingActionButton:FloatingActionButton.extended(onPressed:_showFloatingMenu,icon:const Icon(Icons.menu_open),label:const Text('Menu')),appBar:AppBar(title:const Text('🎡 Litmatch Algoritma',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(tooltip:'Aktifkan floating bubble',onPressed:_enableFloatingBubble,icon:const Icon(Icons.bubble_chart)),IconButton(tooltip:'Hentikan floating bubble',onPressed:_disableFloatingBubble,icon:const Icon(Icons.stop_circle_outlined)),IconButton(tooltip:'Ekspor backup',onPressed:exportData,icon:const Icon(Icons.ios_share))]),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
     Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Catat hasil terbaru',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:12),DropdownButtonFormField<String>(value:selected,decoration:const InputDecoration(labelText:'Pilih simbol',border:OutlineInputBorder()),items:symbols.map((s)=>DropdownMenuItem(value:s.id,child:Text('${s.emoji}  ${s.name}'))).toList(),onChanged:(v)=>setState(()=>selected=v??selected)),const SizedBox(height:12),SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:add,icon:const Icon(Icons.add),label:const Text('Simpan hasil'))),const SizedBox(height:12),Row(children:[_stat('Total', '${history.length}'),_stat('Simbol muncul','${c.values.where((v)=>v>0).length}/8'),_stat('Terakhir',history.isEmpty?'—':item(history.last.id).emoji)])]))),
     const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('🔮 3 kandidat berikutnya',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:10),if(p.isEmpty)const Text('Tambahkan hasil untuk mulai menghitung kandidat.') else ...p.asMap().entries.map((e)=>ListTile(leading:CircleAvatar(child:Text('${e.key+1}')),title:Text('${(e.value['item'] as SymbolItem).emoji}  ${(e.value['item'] as SymbolItem).name}'),subtitle:LinearProgressIndicator(value:e.value['score'] as double),trailing:Text('${((e.value['score'] as double)*100).toStringAsFixed(1)}%'))),const Text('Estimasi heuristik dari frekuensi berbobot recency (55%), transisi (30%), dan frekuensi keseluruhan (15%). Bukan prediksi pasti atau akses algoritma internal Litmatch.',style:TextStyle(fontSize:12,color:Colors.white60))]))),
     const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('📊 Frekuensi simbol',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:10),GridView.count(crossAxisCount:4,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),children:symbols.map((s)=>Column(mainAxisSize:MainAxisSize.min,children:[Text(s.emoji,style:const TextStyle(fontSize:26)),Text('${c[s.id]}',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),Text(s.name,textAlign:TextAlign.center,style:const TextStyle(fontSize:10))])).toList())]))),
