@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'lib/**'
+      - 'android/**'
       - 'pubspec.yaml'
       - '.github/workflows/build-apk.yml'
       - 'README.md'
