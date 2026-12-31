@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 class FloatingBubbleService : Service() {
@@ -25,6 +26,8 @@ class FloatingBubbleService : Service() {
     private var panel: View? = null
     private lateinit var bubbleParams: WindowManager.LayoutParams
     private var panelParams: WindowManager.LayoutParams? = null
+    private var candidateText: TextView? = null
+    private var selectedSymbol = "princess"
     private var downX = 0f
     private var downY = 0f
     private var startX = 0
@@ -133,7 +136,15 @@ class FloatingBubbleService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!dragged) togglePanel()
+                    if (!dragged) {
+                        togglePanel()
+                    } else {
+                        removePanel()
+                        val screenWidth = resources.displayMetrics.widthPixels
+                        bubbleParams.x = if (bubbleParams.x + dp(29) < screenWidth / 2) 0
+                            else (screenWidth - dp(58)).coerceAtLeast(0)
+                        windowManager.updateViewLayout(view, bubbleParams)
+                    }
                     true
                 }
                 else -> false
@@ -160,12 +171,52 @@ class FloatingBubbleService : Service() {
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
         })
-        container.addView(TextView(this).apply {
-            text = "3 kandidat berikutnya (estimasi):\n${candidateSummary()}\n\nKetuk Buka aplikasi untuk mencatat hasil."
+        candidateText = TextView(this).apply {
+            text = "3 kandidat berikutnya (estimasi):\n${candidateSummary()}"
             textSize = 13f
             setTextColor(Color.LTGRAY)
-            setPadding(0, dp(8), 0, dp(10))
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        container.addView(candidateText)
+
+        container.addView(TextView(this).apply {
+            text = "Catat hasil terbaru"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(8), 0, dp(6))
         })
+        val symbolNames = linkedMapOf(
+            "princess" to "👸 Putri", "boxing" to "🥊 Tinju",
+            "balloons" to "🎈 Balon", "ring" to "🛟 Pelampung",
+            "bear" to "🧸 Beruang", "camera" to "📸 Kamera",
+            "crown" to "👑 Mahkota", "icecream" to "🍦 Es krim"
+        )
+        val symbolRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        symbolNames.forEach { (id, label) ->
+            symbolRow.addView(actionButton(label) {
+                selectedSymbol = id
+                refreshSymbolSelection(symbolRow, symbolNames)
+            }, LinearLayout.LayoutParams(dp(88), dp(42)).apply {
+                marginEnd = dp(5)
+            })
+        }
+        val symbolScroll = ScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(symbolRow)
+        }
+        container.addView(symbolScroll)
+        refreshSymbolSelection(symbolRow, symbolNames)
+        container.addView(actionButton("＋ Simpan hasil") {
+            saveSelectedResult()
+        }, LinearLayout.LayoutParams(-1, dp(44)).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(8)
+        })
+
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(actionButton("Buka aplikasi") {
             val launch = packageManager.getLaunchIntentForPackage(packageName)?.apply {
@@ -191,6 +242,31 @@ class FloatingBubbleService : Service() {
         panel = container
         panelParams = params
         windowManager.addView(container, params)
+    }
+
+    private fun refreshSymbolSelection(row: LinearLayout, names: Map<String, String>) {
+        for (index in 0 until row.childCount) {
+            val id = names.keys.elementAt(index)
+            val button = row.getChildAt(index) as? TextView ?: continue
+            button.background = rounded(
+                if (id == selectedSymbol) Color.rgb(119, 83, 224) else Color.rgb(55, 49, 77),
+                dp(10).toFloat()
+            )
+        }
+    }
+
+    private fun saveSelectedResult() {
+        try {
+            val prefs = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+            val key = "flutter.litmatch-algoritma-v1"
+            val old = prefs.getString(key, null)
+            val history = if (old.isNullOrBlank()) org.json.JSONArray() else org.json.JSONArray(old)
+            history.put(org.json.JSONObject().put("id", selectedSymbol).put("time", System.currentTimeMillis()))
+            prefs.edit().putString(key, history.toString()).apply()
+            candidateText?.text = "3 kandidat berikutnya (estimasi):\n${candidateSummary()}"
+        } catch (_: Exception) {
+            candidateText?.text = "Gagal menyimpan hasil. Coba buka aplikasi utama."
+        }
     }
 
     private fun actionButton(label: String, action: () -> Unit): TextView =
