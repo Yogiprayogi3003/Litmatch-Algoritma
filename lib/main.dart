@@ -183,7 +183,7 @@ class _DashboardState extends State<Dashboard> {
 
   Future<void> _syncFromBatuice() async {
     if (syncing || !mounted) return;
-    setState(() { syncing = true; syncStatus = 'Menghubungkan ke Batuice…'; });
+    syncing = true;
     try {
       final request = await _httpClient.getUrl(Uri.parse(_apiUrl)).timeout(const Duration(seconds: 15));
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
@@ -208,7 +208,7 @@ class _DashboardState extends State<Dashboard> {
           round: row['round'] as int, source: 'batuice'));
       }
       await _checkDayRollover();
-      await _archiveByApiDay(incoming);
+      final archiveChanged = await _archiveByApiDay(incoming);
       final today = _dateKey(DateTime.now());
       final todayIncoming = incoming.where((e) =>
         _dateKey(DateTime.fromMillisecondsSinceEpoch(e.time).toLocal()) == today).toList();
@@ -219,18 +219,22 @@ class _DashboardState extends State<Dashboard> {
         history.addAll(fresh);
         history.sort((a, b) => (a.round ?? 0).compareTo(b.round ?? 0));
       }
-      await _saveAll();
+      if (fresh.isNotEmpty || archiveChanged) await _saveAll();
       if (!mounted) return;
-      setState(() {
-        lastSync = DateTime.now();
-        syncStatus = fresh.isEmpty
-          ? 'Terhubung • tidak ada ronde baru'
-          : '${fresh.length} hasil baru diterima';
-      });
+      final nextStatus = fresh.isEmpty
+        ? 'Terhubung • tidak ada ronde baru'
+        : '${fresh.length} hasil baru diterima';
+      if (fresh.isNotEmpty || syncStatus != nextStatus) {
+        setState(() {
+          lastSync = DateTime.now();
+          syncStatus = nextStatus;
+        });
+      }
     } catch (e) {
-      if (mounted) setState(() => syncStatus = 'Gagal sinkronisasi: ${e is SocketException ? 'jaringan tidak tersedia' : e.toString()}');
+      final errorStatus = 'Gagal sinkronisasi: ${e is SocketException ? 'jaringan tidak tersedia' : e.toString()}';
+      if (mounted && syncStatus != errorStatus) setState(() => syncStatus = errorStatus);
     } finally {
-      if (mounted) setState(() => syncing = false);
+      syncing = false;
     }
   }
 
@@ -298,9 +302,10 @@ class _DashboardState extends State<Dashboard> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _archiveByApiDay(List<ResultEntry> incoming) async {
+  Future<bool> _archiveByApiDay(List<ResultEntry> incoming) async {
     final today = _dateKey(DateTime.now());
     await _checkDayRollover();
+    var changed = false;
     for (final entry in incoming) {
       final day = _dateKey(DateTime.fromMillisecondsSinceEpoch(entry.time).toLocal());
       if (day == today) continue;
@@ -308,9 +313,11 @@ class _DashboardState extends State<Dashboard> {
       if (!bucket.any((old) => old.round == entry.round &&
           _dateKey(DateTime.fromMillisecondsSinceEpoch(old.time).toLocal()) == day)) {
         bucket.add(entry);
+        bucket.sort((a, b) => (a.round ?? 0).compareTo(b.round ?? 0));
+        changed = true;
       }
-      bucket.sort((a, b) => (a.round ?? 0).compareTo(b.round ?? 0));
     }
+    return changed;
   }
   Map<String,int> get counts {final c={for(final s in symbols)s.id:0};for(final h in history){c[h.id]=(c[h.id]??0)+1;}return c;}
   List<Map<String,dynamic>> get candidates {
@@ -420,7 +427,7 @@ class _DashboardState extends State<Dashboard> {
             if (history.isEmpty)
               const Text('Belum ada hasil untuk hari ini.')
             else
-              ...history.reversed.map((entry) => ListTile(
+              ...history.reversed.take(60).map((entry) => ListTile(
                 dense: true,
                 leading: Text(iconFor(entry.id), style: const TextStyle(fontSize: 24)),
                 title: Text('${item(entry.id).name} • Ronde #${entry.round ?? '—'}'),
