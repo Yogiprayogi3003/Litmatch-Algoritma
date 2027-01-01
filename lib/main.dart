@@ -39,6 +39,35 @@ class ResultEntry {
       source: v['source'] == 'batuice' ? 'batuice' : 'manual');
   }
 }
+
+class _FrequencyChartPainter extends CustomPainter {
+  final List<int> values;
+  _FrequencyChartPainter(this.values);
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.isEmpty || size.isEmpty) return;
+    const left=8.0, top=12.0, bottom=25.0;
+    final maxValue=values.fold<int>(1,(a,b)=>a>b?a:b).toDouble();
+    final chartHeight=size.height-top-bottom;
+    final slot=(size.width-left*2)/values.length;
+    final width=slot*.55;
+    final paint=Paint()..shader=const LinearGradient(colors:[Color(0xffd28aff),Color(0xff7544d8)],begin:Alignment.topCenter,end:Alignment.bottomCenter).createShader(Rect.fromLTWH(0,top,size.width,chartHeight));
+    final text=TextPainter(textDirection:TextDirection.ltr,textAlign:TextAlign.center);
+    for(var i=0;i<values.length;i++){
+      final h=chartHeight*values[i]/maxValue;
+      final x=left+slot*i+(slot-width)/2;
+      final y=top+chartHeight-h;
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x,y,width,h.clamp(2,chartHeight)),const Radius.circular(5)),paint);
+      text.text=TextSpan(text:values[i].toString(),style:const TextStyle(color:Colors.white70,fontSize:10));text.layout();
+      text.paint(canvas,Offset(x+(width-text.width)/2,(y-14).clamp(0,size.height-14)));
+      text.text=TextSpan(text:symbols[i].emoji,style:const TextStyle(fontSize:15));text.layout();
+      text.paint(canvas,Offset(x+(width-text.width)/2,size.height-20));
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _FrequencyChartPainter oldDelegate)=>oldDelegate.values.toString()!=values.toString();
+}
+
 class LitmatchApp extends StatelessWidget { const LitmatchApp({super.key});
   @override Widget build(BuildContext context)=>MaterialApp(title:'Mentor Litmatch',debugShowCheckedModeBanner:false,theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xffa45bff),brightness:Brightness.dark),useMaterial3:true,scaffoldBackgroundColor:const Color(0xff10091f),appBarTheme:const AppBarTheme(backgroundColor:Color(0xff170d2d),foregroundColor:Colors.white,elevation:0),cardTheme:CardThemeData(color:const Color(0xff21183f),elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.all(Radius.circular(20)),side:BorderSide(color:Color(0x337c54c9)))),snackBarTheme:const SnackBarThemeData(behavior:SnackBarBehavior.floating)),home:const Dashboard());
 }
@@ -95,6 +124,8 @@ class _DashboardState extends State<Dashboard> {
   int candidateCount = 3;
   String syncStatus = 'Menunggu sinkronisasi';
   DateTime? lastSync;
+  int selectedTab = 0;
+  final TextEditingController historySearch = TextEditingController();
 
   SymbolItem item(String id) => symbols.firstWhere((s) => s.id == id);
   String iconFor(String id) => _apiIcons[id] ?? item(id).emoji;
@@ -115,6 +146,7 @@ class _DashboardState extends State<Dashboard> {
     _syncTimer?.cancel();
     _dayTimer?.cancel();
     _httpClient.close(force: true);
+    historySearch.dispose();
     super.dispose();
   }
 
@@ -431,63 +463,158 @@ class _DashboardState extends State<Dashboard> {
       ),
     );
   }
-  @override Widget build(BuildContext context){final c=counts,p=candidates;return Scaffold(floatingActionButton:FloatingActionButton.extended(onPressed:_showFloatingMenu,icon:const Icon(Icons.menu_open),label:const Text('Menu')),appBar:AppBar(title:const Text('✨ Mentor Litmatch',style:TextStyle(fontWeight:FontWeight.w800,letterSpacing:.2)),actions:[IconButton(tooltip:'Aktifkan floating bubble',onPressed:_enableFloatingBubble,icon:const Icon(Icons.bubble_chart)),IconButton(tooltip:'Hentikan floating bubble',onPressed:_disableFloatingBubble,icon:const Icon(Icons.stop_circle_outlined))]),body:loading?Center(child:Column(mainAxisSize:MainAxisSize.min,children:[const CircularProgressIndicator(strokeWidth:3,color:Color(0xffc18aff)),const SizedBox(height:18),const Text('Menyiapkan Mentor Litmatch…',style:TextStyle(color:Colors.white70)),const SizedBox(height:12),const SizedBox(width:180,child:LinearProgressIndicator(minHeight:3))])):RefreshIndicator(color:const Color(0xffc18aff),backgroundColor:const Color(0xff21183f), onRefresh:_syncFromBatuice, child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(16),children:[
-    Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Hasil terbaru dari Batuice',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:12),if(latestResult==null)const Text('Menunggu hasil ronde dari API…') else Row(children:[Text(iconFor(latestResult!.id),style:const TextStyle(fontSize:38)),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(item(latestResult!.id).name,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold)),Text('Ronde #${latestResult!.round ?? '—'}'),Text(DateTime.fromMillisecondsSinceEpoch(latestResult!.time).toLocal().toString())]))]),const SizedBox(height:12),Row(children:[_stat('Total ronde', '${history.length}'),_stat('Simbol muncul','${c.values.where((v)=>v>0).length}/8'),_stat('Ronde terakhir',latestResult?.round?.toString()??'—')])]))),
-    _syncCard(),
-    const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('🔮 $candidateCount kandidat berikutnya',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:8),Row(children:[const Expanded(child:Text('Jumlah kandidat di aplikasi & bubble')),DropdownButton<int>(value:candidateCount,items:const [3,4,5].map((v)=>DropdownMenuItem(value:v,child:Text('$v kandidat'))).toList(),onChanged:(v){if(v!=null)_setCandidateCount(v);})]),const SizedBox(height:8),if(p.isEmpty)const Text('Menunggu data ronde dari API Batuice.') else ...p.asMap().entries.map((e)=>TweenAnimationBuilder<double>(key:ValueKey((e.value['item'] as SymbolItem).id),tween:Tween(begin:0,end:e.value['score'] as double),duration:Duration(milliseconds:500+e.key*120),curve:Curves.easeOutCubic,builder:(context,score,child)=>AnimatedContainer(duration:const Duration(milliseconds:300),margin:const EdgeInsets.only(bottom:7),padding:const EdgeInsets.symmetric(horizontal:8,vertical:5),decoration:BoxDecoration(color:const Color(0xff30204f),borderRadius:BorderRadius.circular(14)),child:ListTile(leading:CircleAvatar(backgroundColor:const Color(0xff7042b2),child:Text('${e.key+1}')),title:Text('${(e.value['item'] as SymbolItem).emoji}  ${(e.value['item'] as SymbolItem).name} • ${multipliers[(e.value['item'] as SymbolItem).id]}×'),subtitle:ClipRRect(borderRadius:BorderRadius.circular(10),child:LinearProgressIndicator(value:score,minHeight:5,backgroundColor:Colors.white12,valueColor:const AlwaysStoppedAnimation(Color(0xffc18aff)))),trailing:Text('${(score*100).toStringAsFixed(1)}',style:const TextStyle(fontWeight:FontWeight.bold,color:Color(0xffffd36a))))))),const Text('Skor urutan kandidat memakai recency 30%, transisi 30%, pola interval 25%, dan frekuensi 15%. Multiplier hadiah ditampilkan terpisah: 5×, 10×, 15×, 25×, atau 45×. Skor model bukan probabilitas terkalibrasi dan multiplier tidak membuat simbol lebih mungkin keluar.',style:TextStyle(fontSize:12,color:Colors.white60))]))),
-    const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('📊 Frekuensi simbol',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:10),GridView.count(crossAxisCount:4,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),children:symbols.map((s)=>Column(mainAxisSize:MainAxisSize.min,children:[Text(iconFor(s.id),style:const TextStyle(fontSize:26)),Text('${c[s.id]}',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),Text(s.name,textAlign:TextAlign.center,style:const TextStyle(fontSize:10))])).toList())]))),
-    const SizedBox(height:12),
-    Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('🧾 Riwayat hari ini • $activeDateKey',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            if (history.isEmpty)
-              const Text('Belum ada hasil untuk hari ini.')
-            else
-              ...history.reversed.take(60).map((entry) => ListTile(
-                dense: true,
-                leading: Text(iconFor(entry.id), style: const TextStyle(fontSize: 24)),
-                title: Text('${item(entry.id).name} • Ronde #${entry.round ?? '—'}'),
-                subtitle: Text(DateTime.fromMillisecondsSinceEpoch(entry.time).toLocal().toString()),
-                trailing: const Icon(Icons.cloud_done),
-              )),
-            if (archives.isNotEmpty)
-              ExpansionTile(
-                title: Text('Arsip hari sebelumnya (${archives.length} hari)'),
-                children: (archives.keys.toList()..sort((a, b) => b.compareTo(a))).map((day) =>
-                  ListTile(
-                    title: Text(day),
-                    subtitle: Text('${archives[day]!.length} ronde tersimpan'),
-                    onTap: () => showDialog<void>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: Text('Arsip $day'),
-                        content: SizedBox(
-                          width: double.maxFinite,
-                          height: 400,
-                          child: ListView(
-                            children: archives[day]!.map((entry) => ListTile(
-                              dense: true,
-                              title: Text('${item(entry.id).name} • Ronde #${entry.round}'),
-                              subtitle: Text(DateTime.fromMillisecondsSinceEpoch(entry.time).toLocal().toString()),
-                            )).toList(),
-                          ),
-                        ),
-                        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup'))],
-                      ),
-                    ),
-                  ),
-                ).toList(),
-              ),
-          ],
-        ),
-      ),
-    ),
-    const SizedBox(height:12),const Text('Hasil dan kandidat dimuat otomatis dari API Batuice. Sinkronisasi diperiksa setiap 5 detik.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white54,fontSize:11))
-  ])));}
+  @override
+  Widget build(BuildContext context) {
+    final c = counts;
+    final p = candidates;
+    final pages = [_dashboardPage(c, p), _analysisPage(c), _historyPage()];
+    return Scaffold(
+      appBar: AppBar(title: const Text('✨ Mentor Litmatch', style: TextStyle(fontWeight: FontWeight.w900)),
+        actions: [
+          IconButton(tooltip: 'Aktifkan floating bubble', onPressed: _enableFloatingBubble, icon: const Icon(Icons.bubble_chart_rounded)),
+          IconButton(tooltip: 'Hentikan floating bubble', onPressed: _disableFloatingBubble, icon: const Icon(Icons.stop_circle_outlined)),
+        ]),
+      body: loading
+        ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            CircularProgressIndicator(color: Color(0xffc18aff)), SizedBox(height: 14), Text('Menyiapkan Mentor Litmatch…')]))
+        : IndexedStack(index: selectedTab, children: pages),
+      bottomNavigationBar: loading ? null : NavigationBar(
+        height: 68, backgroundColor: const Color(0xff1a1230),
+        selectedIndex: selectedTab, onDestinationSelected: (v) => setState(() => selectedTab = v),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard_rounded), label: 'Beranda'),
+          NavigationDestination(icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights_rounded), label: 'Analisis'),
+          NavigationDestination(icon: Icon(Icons.history_outlined), selectedIcon: Icon(Icons.history_rounded), label: 'Riwayat'),
+        ]),
+    );
+  }
+
+  Widget _shell(List<Widget> children) => Container(
+    decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+      colors: [Color(0xff1d1037), Color(0xff10091f), Color(0xff0c1026)])),
+    child: RefreshIndicator(color: const Color(0xffc18aff), onRefresh: _syncFromBatuice,
+      child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(16), children: children)));
+
+  Widget _dashboardPage(Map<String,int> c, List<Map<String,dynamic>> p) => _shell([
+    Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(
+      gradient: const LinearGradient(colors: [Color(0xff7135bd), Color(0xff35206e), Color(0xff17244b)]),
+      borderRadius: BorderRadius.circular(23)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('DASHBOARD ANALISIS', style: TextStyle(fontSize: 10, letterSpacing: 1.4, color: Color(0xffe6d4ff))),
+        const SizedBox(height: 5), const Text('Pantau hasil terbaru', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 16),
+        if (latestResult == null) const Text('Menunggu hasil ronde dari API Batuice…')
+        else Row(children: [
+          Text(iconFor(latestResult!.id), style: const TextStyle(fontSize: 42)), const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(item(latestResult!.id).name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            Text('RONDE #' + (latestResult!.round?.toString() ?? '—')),
+            Text(DateTime.fromMillisecondsSinceEpoch(latestResult!.time).toLocal().toString().substring(0,19), style: const TextStyle(fontSize: 10)),
+          ])),
+        ]),
+        const SizedBox(height: 16), Row(children: [
+          _stat('TOTAL RONDE', history.length.toString()),
+          _stat('SIMBOL AKTIF', c.values.where((v)=>v>0).length.toString() + '/8'),
+          _stat('RONDE TERAKHIR', latestResult?.round?.toString() ?? '—'),
+        ]),
+      ])),
+    const SizedBox(height: 13), _syncCard(),
+    const SizedBox(height: 17), _sectionHeading('Kandidat analisis', 'Urutan skor model • bukan probabilitas', Icons.auto_awesome_rounded),
+    _candidatePanel(p),
+    const SizedBox(height: 16), _sectionHeading('Frekuensi simbol', 'Rekap kemunculan hari ini', Icons.bar_chart_rounded),
+    _frequencyGrid(c),
+  ]);
+
+  Widget _candidatePanel(List<Map<String,dynamic>> p) => Card(child: Padding(padding: const EdgeInsets.all(14),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        const Expanded(child: Text('Jumlah kandidat', style: TextStyle(fontWeight: FontWeight.w700))),
+        DropdownButton<int>(value: candidateCount, items: const [3,4,5].map((v)=>DropdownMenuItem(value:v,child:Text('$v kandidat'))).toList(),
+          onChanged:(v){if(v!=null)_setCandidateCount(v);}),
+      ]),
+      if(p.isEmpty) const Text('Menunggu data ronde dari API Batuice.')
+      else ...p.asMap().entries.map((e) {
+        final itemData=e.value['item'] as SymbolItem; final score=e.value['score'] as double;
+        return Padding(padding: const EdgeInsets.only(top:8), child: Row(children: [
+          CircleAvatar(radius:15,child:Text((e.key+1).toString())), const SizedBox(width:8),
+          Text(itemData.emoji,style:const TextStyle(fontSize:23)), const SizedBox(width:8),
+          Expanded(child: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(itemData.name,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700)),
+            const SizedBox(height:5), ClipRRect(borderRadius:BorderRadius.circular(8),child:LinearProgressIndicator(value:score,minHeight:4)),
+          ])),
+          const SizedBox(width:8), Text((score*100).toStringAsFixed(1),style:const TextStyle(color:Color(0xffffd36a),fontWeight:FontWeight.bold)),
+        ]));
+      }),
+      const SizedBox(height:8), const Text('Skor historis tidak menjamin hasil ronde berikutnya.',style:TextStyle(fontSize:10,color:Colors.white54)),
+    ])));
+
+  Widget _frequencyGrid(Map<String,int> c) => Card(child: Padding(padding:const EdgeInsets.all(12),
+    child:GridView.count(crossAxisCount:4,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),children:symbols.map((s)=>Column(mainAxisSize:MainAxisSize.min,children:[
+      Text(iconFor(s.id),style:const TextStyle(fontSize:25)),Text((c[s.id]??0).toString(),style:const TextStyle(fontWeight:FontWeight.w900)),
+      Text(s.name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:9,color:Colors.white60)),
+    ])).toList())));
+
+  Widget _analysisPage(Map<String,int> c) {
+    final ranked=[...symbols]..sort((a,b)=>(c[b.id]??0).compareTo(c[a.id]??0));
+    final maxValue=c.values.fold<int>(1,(a,b)=>a>b?a:b);
+    return _shell([
+      _sectionHeading('Grafik analisis','Distribusi hasil hari ini',Icons.insights_rounded),
+      Container(height:230,padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:const Color(0xff21183f),borderRadius:BorderRadius.circular(20)),
+        child:CustomPaint(painter:_FrequencyChartPainter(symbols.map((s)=>c[s.id]??0).toList()))),
+      const SizedBox(height:15),_sectionHeading('Peringkat frekuensi','Paling sering muncul hari ini',Icons.leaderboard_rounded),
+      ...ranked.map((s)=>Padding(padding:const EdgeInsets.only(bottom:10),child:Row(children:[
+        SizedBox(width:30,child:Text(s.emoji,style:const TextStyle(fontSize:22))),
+        SizedBox(width:95,child:Text(s.name,style:const TextStyle(fontSize:11))),
+        Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(8),child:LinearProgressIndicator(value:(c[s.id]??0)/maxValue,minHeight:7))),
+        const SizedBox(width:8),Text((c[s.id]??0).toString(),style:const TextStyle(fontWeight:FontWeight.w800)),
+      ]))),
+      const SizedBox(height:8),Text('Total ronde: '+history.length.toString()+' • Arsip: '+archives.length.toString()+' hari',style:const TextStyle(color:Colors.white60,fontSize:11)),
+      const Text('Grafik menunjukkan frekuensi historis, bukan peluang prediksi.',style:TextStyle(color:Colors.white54,fontSize:10)),
+    ]);
+  }
+
+  Widget _historyPage() {
+    final q=historySearch.text.trim().toLowerCase();
+    final filtered=history.reversed.take(300).where((e)=>q.isEmpty||item(e.id).name.toLowerCase().contains(q)||(e.round?.toString().contains(q)??false)).toList();
+    final days=archives.keys.toList()..sort((a,b)=>b.compareTo(a));
+    return _shell([
+      _sectionHeading('Smart History','Cari hasil berdasarkan simbol atau ronde',Icons.manage_search_rounded),
+      TextField(controller:historySearch,onChanged:(_)=>setState((){}),decoration:InputDecoration(
+        hintText:'Cari simbol atau nomor ronde…',prefixIcon:const Icon(Icons.search_rounded),
+        suffixIcon:q.isEmpty?null:IconButton(icon:const Icon(Icons.close),onPressed:(){historySearch.clear();setState((){});}),
+        filled:true,fillColor:const Color(0xff21183f),border:OutlineInputBorder(borderRadius:BorderRadius.circular(15),borderSide:BorderSide.none))),
+      const SizedBox(height:12),Text('Hari ini • '+activeDateKey+' • '+filtered.length.toString()+' hasil',style:const TextStyle(fontWeight:FontWeight.w800)),
+      if(filtered.isEmpty) const Padding(padding:EdgeInsets.all(20),child:Text('Tidak ada hasil yang cocok.'))
+      else ...filtered.map((e)=>_historyTile(e)),
+      if(days.isNotEmpty) ...[
+        const SizedBox(height:14),_sectionHeading('Arsip tanggal',days.length.toString()+' hari tersimpan',Icons.calendar_month_rounded),
+        ...days.map((day)=>Card(child:ListTile(leading:const Icon(Icons.calendar_today_rounded),title:Text(day),
+          subtitle:Text((archives[day]?.length??0).toString()+' ronde tersimpan'),trailing:const Icon(Icons.chevron_right_rounded),onTap:()=>_showArchive(day)))),
+      ],
+    ]);
+  }
+
+  Widget _historyTile(ResultEntry e)=>Card(margin:const EdgeInsets.only(bottom:6),child:ListTile(dense:true,
+    leading:Text(iconFor(e.id),style:const TextStyle(fontSize:23)),
+    title:Text(item(e.id).name+' • Ronde #'+(e.round?.toString()??'—'),style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700)),
+    subtitle:Text(DateTime.fromMillisecondsSinceEpoch(e.time).toLocal().toString().substring(0,19),style:const TextStyle(fontSize:10)),
+    trailing:const Icon(Icons.cloud_done_rounded,size:17,color:Color(0xff65e5f0))));
+
+  void _showArchive(String day) {
+    final entries=[...(archives[day]??[]) ]..sort((a,b)=>(b.round??0).compareTo(a.round??0));
+    showModalBottomSheet<void>(context:context,isScrollControlled:true,showDragHandle:true,backgroundColor:const Color(0xff21183f),
+      builder:(ctx)=>SafeArea(child:SizedBox(height:MediaQuery.of(ctx).size.height*.72,child:Column(children:[
+        Padding(padding:const EdgeInsets.all(16),child:Text('Arsip '+day,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w800))),
+        Expanded(child:ListView.builder(itemCount:entries.length,itemBuilder:(_,i)=>_historyTile(entries[i]))),
+      ]))));
+  }
+
+  Widget _sectionHeading(String title,String subtitle,IconData icon)=>Padding(padding:const EdgeInsets.only(bottom:9),child:Row(children:[
+    Icon(icon,color:const Color(0xffd09aff),size:19),const SizedBox(width:8),
+    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(title,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w900)),
+      Text(subtitle,style:const TextStyle(fontSize:10,color:Colors.white54)),
+    ])),
+  ]));
   Widget _stat(String label,String value)=>Expanded(child:Container(margin:const EdgeInsets.only(right:6),padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:const Color(0xff211b50),borderRadius:BorderRadius.circular(12)),child:Column(children:[Text(value,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold,color:Color(0xff65e5f0))),Text(label,style:const TextStyle(fontSize:11,color:Colors.white60))])));
 }
