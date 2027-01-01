@@ -45,6 +45,8 @@ class LitmatchApp extends StatelessWidget { const LitmatchApp({super.key});
 class Dashboard extends StatefulWidget { const Dashboard({super.key}); @override State<Dashboard> createState()=>_DashboardState(); }
 class _DashboardState extends State<Dashboard> {
   static const storageKey='litmatch-algoritma-v1';
+  static const archiveStorageKey='litmatch-algoritma-archives-v1';
+  static const activeDateStorageKey='litmatch-active-date-v1';
   static const MethodChannel _floatingChannel = MethodChannel('id.yogidev.litmatch_algoritma/floating_bubble');
 
   Future<void> _enableFloatingBubble() async {
@@ -83,7 +85,10 @@ class _DashboardState extends State<Dashboard> {
   static const Duration _syncInterval = Duration(seconds: 5);
   final HttpClient _httpClient = HttpClient()..connectionTimeout = const Duration(seconds: 12);
   Timer? _syncTimer;
+  Timer? _dayTimer;
   List<ResultEntry> history = [];
+  Map<String, List<ResultEntry>> archives = {};
+  String activeDateKey = '';
   final Map<String, String> _apiIcons = {};
   bool loading = true;
   bool syncing = false;
@@ -95,7 +100,7 @@ class _DashboardState extends State<Dashboard> {
   String iconFor(String id) => _apiIcons[id] ?? item(id).emoji;
   ResultEntry? get latestResult {
     if (history.isEmpty) return null;
-    final sorted = [...history]..sort((a, b) => (b.round ?? -1).compareTo(a.round ?? -1));
+    final sorted = [...history]..sort((a, b) => b.time.compareTo(a.time));
     return sorted.first;
   }
 
@@ -108,6 +113,7 @@ class _DashboardState extends State<Dashboard> {
   @override
   void dispose() {
     _syncTimer?.cancel();
+    _dayTimer?.cancel();
     _httpClient.close(force: true);
     super.dispose();
   }
@@ -115,15 +121,39 @@ class _DashboardState extends State<Dashboard> {
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     candidateCount = p.getInt('candidate-count') ?? 3;
-    final raw = p.getString(storageKey);
-    if (raw != null) {
-      try {
-        history = (jsonDecode(raw) as List).map(ResultEntry.fromJson).whereType<ResultEntry>().where((e) => e.source == 'batuice' && e.round != null).toList();
-      } catch (_) {
-        history = [];
+    final today = _dateKey(DateTime.now());
+    activeDateKey = p.getString(activeDateStorageKey) ?? today;
+    try {
+      final archiveRaw = p.getString(archiveStorageKey);
+      if (archiveRaw != null) {
+        final decodedArchives = jsonDecode(archiveRaw);
+        if (decodedArchives is Map) {
+          archives = decodedArchives.map((key, value) => MapEntry(
+            key.toString(),
+            value is List ? value.map(ResultEntry.fromJson).whereType<ResultEntry>().toList() : <ResultEntry>[],
+          ));
+        }
       }
+      final raw = p.getString(storageKey);
+      if (raw != null) {
+        final loaded = (jsonDecode(raw) as List).map(ResultEntry.fromJson).whereType<ResultEntry>()
+            .where((e) => e.source == 'batuice' && e.round != null).toList();
+        for (final entry in loaded) {
+          final day = _dateKey(DateTime.fromMillisecondsSinceEpoch(entry.time).toLocal());
+          if (day == today) {
+            history.add(entry);
+          } else {
+            (archives[day] ??= []).add(entry);
+          }
+        }
+      }
+    } catch (_) {
+      history = [];
     }
-    history.sort((a, b) => a.time.compareTo(b.time));
+    activeDateKey = today;
+    await _saveAll();
+    history.sort((a, b) => (a.round ?? 0).compareTo(b.round ?? 0));
+    _dayTimer = Timer.periodic(const Duration(minutes: 1), (_) => _checkDayRollover());
     if (mounted) setState(() => loading = false);
     if (!mounted) return;
     _syncFromBatuice();
@@ -177,13 +207,19 @@ class _DashboardState extends State<Dashboard> {
         incoming.add(ResultEntry(id, date.millisecondsSinceEpoch,
           round: row['round'] as int, source: 'batuice'));
       }
-      final existingRounds = history.where((e) => e.round != null).map((e) => e.round).toSet();
-      final fresh = incoming.where((e) => !existingRounds.contains(e.round)).toList();
+      await _checkDayRollover();
+      await _archiveByApiDay(incoming);
+      final today = _dateKey(DateTime.now());
+      final todayIncoming = incoming.where((e) =>
+        _dateKey(DateTime.fromMillisecondsSinceEpoch(e.time).toLocal()) == today).toList();
+      final existingKeys = history.map((e) => '${_dateKey(DateTime.fromMillisecondsSinceEpoch(e.time).toLocal())}-${e.round}').toSet();
+      final fresh = todayIncoming.where((e) =>
+        !existingKeys.contains('${_dateKey(DateTime.fromMillisecondsSinceEpoch(e.time).toLocal())}-${e.round}')).toList();
       if (fresh.isNotEmpty) {
         history.addAll(fresh);
-        history.sort((a, b) => (a.round ?? -1).compareTo(b.round ?? -1));
-        await save();
+        history.sort((a, b) => (a.round ?? 0).compareTo(b.round ?? 0));
       }
+      await _saveAll();
       if (!mounted) return;
       setState(() {
         lastSync = DateTime.now();
@@ -216,7 +252,54 @@ class _DashboardState extends State<Dashboard> {
       ]),
     ),
   );
-  Future<void> save() async {final p=await SharedPreferences.getInstance();await p.setString(storageKey,jsonEncode(history.map((e)=>e.toJson()).toList()));}
+  String _dateKey(DateTime value) {
+    final local = value.toLocal();
+    return '${local.year.toString().padLeft(4, '0')}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _saveAll() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(storageKey, jsonEncode(history.map((e) => e.toJson()).toList()));
+    await prefs.setString(archiveStorageKey, jsonEncode(
+      archives.map((day, entries) => MapEntry(day, entries.map((e) => e.toJson()).toList())),
+    ));
+    await prefs.setString(activeDateStorageKey, activeDateKey);
+  }
+
+  Future<void> save() => _saveAll();
+
+  Future<void> _checkDayRollover() async {
+    final today = _dateKey(DateTime.now());
+    if (activeDateKey.isEmpty || activeDateKey == today) return;
+    final oldDay = activeDateKey;
+    if (history.isNotEmpty) {
+      archives[oldDay] = [...(archives[oldDay] ?? []), ...history]
+        .fold<Map<String, ResultEntry>>({}, (map, entry) {
+          map['${_dateKey(DateTime.fromMillisecondsSinceEpoch(entry.time))}-${entry.round}'] = entry;
+          return map;
+        }).values.toList()
+        ..sort((a, b) => (a.round ?? 0).compareTo(b.round ?? 0));
+    }
+    history = [];
+    activeDateKey = today;
+    await _saveAll();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _archiveByApiDay(List<ResultEntry> incoming) async {
+    final today = _dateKey(DateTime.now());
+    await _checkDayRollover();
+    for (final entry in incoming) {
+      final day = _dateKey(DateTime.fromMillisecondsSinceEpoch(entry.time).toLocal());
+      if (day == today) continue;
+      final bucket = archives[day] ??= [];
+      if (!bucket.any((old) => old.round == entry.round &&
+          _dateKey(DateTime.fromMillisecondsSinceEpoch(old.time).toLocal()) == day)) {
+        bucket.add(entry);
+      }
+      bucket.sort((a, b) => (a.round ?? 0).compareTo(b.round ?? 0));
+    }
+  }
   Map<String,int> get counts {final c={for(final s in symbols)s.id:0};for(final h in history){c[h.id]=(c[h.id]??0)+1;}return c;}
   List<Map<String,dynamic>> get candidates {
     if (history.isEmpty) return [];
@@ -313,7 +396,7 @@ class _DashboardState extends State<Dashboard> {
     _syncCard(),
     const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('🔮 $candidateCount kandidat berikutnya',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:8),Row(children:[const Expanded(child:Text('Jumlah kandidat di aplikasi & bubble')),DropdownButton<int>(value:candidateCount,items:const [3,4,5].map((v)=>DropdownMenuItem(value:v,child:Text('$v kandidat'))).toList(),onChanged:(v){if(v!=null)_setCandidateCount(v);})]),const SizedBox(height:8),if(p.isEmpty)const Text('Menunggu data ronde dari API Batuice.') else ...p.asMap().entries.map((e)=>ListTile(leading:CircleAvatar(child:Text('${e.key+1}')),title:Text('${(e.value['item'] as SymbolItem).emoji}  ${(e.value['item'] as SymbolItem).name} • ${multipliers[(e.value['item'] as SymbolItem).id]}×'),subtitle:LinearProgressIndicator(value:e.value['score'] as double),trailing:Text('Skor ${((e.value['score'] as double)*100).toStringAsFixed(1)}'))),const Text('Skor urutan kandidat memakai recency 30%, transisi 30%, pola interval 25%, dan frekuensi 15%. Multiplier hadiah ditampilkan terpisah: 5×, 10×, 15×, 25×, atau 45×. Skor model bukan probabilitas terkalibrasi dan multiplier tidak membuat simbol lebih mungkin keluar.',style:TextStyle(fontSize:12,color:Colors.white60))]))),
     const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('📊 Frekuensi simbol',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:10),GridView.count(crossAxisCount:4,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),children:symbols.map((s)=>Column(mainAxisSize:MainAxisSize.min,children:[Text(iconFor(s.id),style:const TextStyle(fontSize:26)),Text('${c[s.id]}',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),Text(s.name,textAlign:TextAlign.center,style:const TextStyle(fontSize:10))])).toList())]))),
-    const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('🧾 Riwayat hasil',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),if(history.isEmpty)const Text('Belum ada hasil tersimpan.') else ...history.asMap().entries.toList().reversed.map((e)=>ListTile(dense:true,leading:Text(iconFor(e.value.id),style:const TextStyle(fontSize:24)),title:Text('${item(e.value.id).name} • Ronde #${e.value.round ?? '—'}'),subtitle:Text(DateTime.fromMillisecondsSinceEpoch(e.value.time).toLocal().toString()),trailing:const Icon(Icons.cloud_done)))]))),
+    const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('🧾 Riwayat hari ini • $activeDateKey',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),if(history.isEmpty)const Text('Belum ada hasil untuk hari ini.') else ...history.reversed.map((e)=>ListTile(dense:true,leading:Text(iconFor(e.id),style:const TextStyle(fontSize:24)),title:Text('${item(e.id).name} • Ronde #${e.round ?? '—'}'),subtitle:Text(DateTime.fromMillisecondsSinceEpoch(e.time).toLocal().toString()),trailing:const Icon(Icons.cloud_done))),if(archives.isNotEmpty)ExpansionTile(title:Text('Arsip hari sebelumnya (${archives.length} hari)'),children:archives.keys.toList()..sort((a,b)=>b.compareTo(a))).map((day)=>ListTile(title:Text(day),subtitle:Text('${archives[day]!.length} ronde tersimpan'),onTap:()=>showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text('Arsip $day'),content:SizedBox(width:double.maxFinite,height:400,child:ListView(children:archives[day]!.map((e)=>ListTile(dense:true,title:Text('${item(e.id).name} • Ronde #${e.round}'),subtitle:Text(DateTime.fromMillisecondsSinceEpoch(e.time).toLocal().toString()))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Tutup'))]))))]))),
     const SizedBox(height:12),const Text('Hasil dan kandidat dimuat otomatis dari API Batuice. Sinkronisasi diperiksa setiap 5 detik.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white54,fontSize:11))
   ]));}
   Widget _stat(String label,String value)=>Expanded(child:Container(margin:const EdgeInsets.only(right:6),padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:const Color(0xff211b50),borderRadius:BorderRadius.circular(12)),child:Column(children:[Text(value,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold,color:Color(0xff65e5f0))),Text(label,style:const TextStyle(fontSize:11,color:Colors.white60))])));
