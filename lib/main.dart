@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -503,7 +504,7 @@ class _DashboardState extends State<Dashboard> {
         final variance = gaps
             .map((gap) => (gap - mean) * (gap - mean))
             .fold<double>(0, (sum, value) => sum + value) / gaps.length;
-        final coefficient = mean <= 0 ? 1.0 : variance.sqrt() / mean;
+        final coefficient = mean <= 0 ? 1.0 : math.sqrt(variance) / mean;
         stabilityRaw[id] = (1.0 / (1.0 + coefficient)).clamp(0.0, 1.0).toDouble()
             * (gaps.length / 6.0).clamp(0.0, 1.0);
       }
