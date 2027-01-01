@@ -113,7 +113,6 @@ class _DashboardState extends State<Dashboard> {
 
 
   static const String _apiUrl = 'https://yogidev.web.id/batuice-api/v1/results?limit=1000';
-  static const Duration _defaultSyncInterval = Duration(seconds: 5);
   final HttpClient _httpClient = HttpClient()..connectionTimeout = const Duration(seconds: 12);
   Timer? _syncTimer;
   Timer? _dayTimer;
@@ -695,7 +694,7 @@ class _DashboardState extends State<Dashboard> {
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Backup tidak valid: '+e.toString())));}
   }
 
-  Widget _historyTile(ResultEntry e)=>Card(margin:const EdgeInsets.only(bottom:6),child:ListTile(dense:true,
+  Widget _historyTile(ResultEntry e)=>Card(margin:EdgeInsets.only(bottom:compactMode?3:6),child:ListTile(dense:compactMode,
     leading:Text(iconFor(e.id),style:const TextStyle(fontSize:23)),
     title:Text(item(e.id).name+' • Ronde #'+(e.round?.toString()??'—'),style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700)),
     subtitle:Text(DateTime.fromMillisecondsSinceEpoch(e.time).toLocal().toString().substring(0,19),style:const TextStyle(fontSize:10)),
