@@ -57,9 +57,9 @@ class _FrequencyChartPainter extends CustomPainter {
       final h=chartHeight*values[i]/maxValue;
       final x=left+slot*i+(slot-width)/2;
       final y=top+chartHeight-h;
-      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x,y,width,h.clamp(2,chartHeight)),const Radius.circular(5)),paint);
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x,y,width,h.clamp(2,chartHeight).toDouble()),const Radius.circular(5)),paint);
       text.text=TextSpan(text:values[i].toString(),style:const TextStyle(color:Colors.white70,fontSize:10));text.layout();
-      text.paint(canvas,Offset(x+(width-text.width)/2,(y-14).clamp(0,size.height-14)));
+      text.paint(canvas,Offset(x+(width-text.width)/2,(y-14).clamp(0,size.height-14).toDouble()));
       text.text=TextSpan(text:symbols[i].emoji,style:const TextStyle(fontSize:15));text.layout();
       text.paint(canvas,Offset(x+(width-text.width)/2,size.height-20));
     }
