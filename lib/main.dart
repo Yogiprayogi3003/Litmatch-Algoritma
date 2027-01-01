@@ -4,8 +4,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:share_plus/share_plus.dart';
-import 'package:file_picker/file_picker.dart';
 
 void main() => runApp(const LitmatchApp());
 
@@ -114,7 +112,7 @@ class _DashboardState extends State<Dashboard> {
     final raw = p.getString(storageKey);
     if (raw != null) {
       try {
-        history = (jsonDecode(raw) as List).map(ResultEntry.fromJson).whereType<ResultEntry>().toList();
+        history = (jsonDecode(raw) as List).map(ResultEntry.fromJson).whereType<ResultEntry>().where((e) => e.source == 'batuice' && e.round != null).toList();
       } catch (_) {
         history = [];
       }
