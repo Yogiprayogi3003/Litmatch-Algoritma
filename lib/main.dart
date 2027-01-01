@@ -83,6 +83,7 @@ class _DashboardState extends State<Dashboard> {
   final Map<String, String> _apiIcons = {};
   bool loading = true;
   bool syncing = false;
+  int candidateCount = 3;
   String syncStatus = 'Menunggu sinkronisasi';
   DateTime? lastSync;
 
@@ -109,6 +110,7 @@ class _DashboardState extends State<Dashboard> {
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
+    candidateCount = p.getInt('candidate-count') ?? 3;
     final raw = p.getString(storageKey);
     if (raw != null) {
       try {
@@ -213,16 +215,67 @@ class _DashboardState extends State<Dashboard> {
   Future<void> save() async {final p=await SharedPreferences.getInstance();await p.setString(storageKey,jsonEncode(history.map((e)=>e.toJson()).toList()));}
   Map<String,int> get counts {final c={for(final s in symbols)s.id:0};for(final h in history){c[h.id]=(c[h.id]??0)+1;}return c;}
   List<Map<String,dynamic>> get candidates {
-    if(history.isEmpty)return [];
-    final n=history.length, c=counts, recent={for(final s in symbols)s.id:0.0}, trans={for(final s in symbols)s.id:0};
-    for(var k=0;k<n;k++){recent[history[k].id]=(recent[history[k].id]??0)+pow(.965,n-1-k);}
-    final last=history.last.id;var transitionTotal=0;
-    for(var k=0;k<n-1;k++){if(history[k].id==last){trans[history[k+1].id]=(trans[history[k+1].id]??0)+1;transitionTotal++;}}
-    final maxRecent=recent.values.fold<double>(1,(a,b)=>a>b?a:b), maxCount=c.values.fold<int>(1,(a,b)=>a>b?a:b), maxTrans=trans.values.fold<int>(1,(a,b)=>a>b?a:b);
-    final out=symbols.map((s){final score=.55*(recent[s.id]!/maxRecent)+.30*(transitionTotal>0?trans[s.id]!/maxTrans:(c[s.id]!/maxCount))+.15*(c[s.id]!/maxCount);return {'item':s,'score':score,'count':c[s.id]};}).toList();
-    out.sort((a,b)=>(b['score'] as double).compareTo(a['score'] as double));return out.take(3).toList();
+    if (history.isEmpty) return [];
+    final n = history.length;
+    final totals = counts;
+    final latestIndex = <String, int>{};
+    final positions = <String, List<int>>{for (final s in symbols) s.id: []};
+    for (var i = 0; i < n; i++) {
+      positions[history[i].id]!.add(i);
+      latestIndex[history[i].id] = i;
+    }
+    final transition = <String, double>{for (final s in symbols) s.id: 1.0};
+    var transitionTotal = 0.0;
+    final last = history.last.id;
+    for (var i = 0; i < n - 1; i++) {
+      if (history[i].id == last) {
+        transition[history[i + 1].id] = transition[history[i + 1].id]! + 1;
+        transitionTotal++;
+      }
+    }
+    final transitionDenominator = transition.values.fold<double>(0, (a, b) => a + b);
+    final recent = <String, double>{};
+    final periodic = <String, double>{};
+    for (final s in symbols) {
+      var recency = 0.0;
+      for (var i = 0; i < n; i++) {
+        if (history[i].id == s.id) recency += pow(.97, n - 1 - i);
+      }
+      recent[s.id] = recency;
+      final hits = positions[s.id]!;
+      if (hits.length < 2) {
+        periodic[s.id] = 0.0;
+      } else {
+        final gaps = <int>[];
+        for (var i = 1; i < hits.length; i++) {
+          gaps.add(hits[i] - hits[i - 1]);
+        }
+        final averageGap = gaps.reduce((a, b) => a + b) / gaps.length;
+        final currentGap = n - 1 - hits.last;
+        final deviation = (currentGap - averageGap).abs() / averageGap.clamp(1.0, double.infinity);
+        periodic[s.id] = (1.0 - deviation).clamp(0.0, 1.0);
+      }
+    }
+    final maxRecent = recent.values.fold<double>(0.000001, (a, b) => a > b ? a : b);
+    final maxCount = totals.values.fold<int>(1, (a, b) => a > b ? a : b);
+    final out = symbols.map((s) {
+      final recencyScore = recent[s.id]! / maxRecent;
+      final transitionScore = transition[s.id]! / transitionDenominator;
+      final frequencyScore = totals[s.id]! / maxCount;
+      final patternScore = periodic[s.id]!;
+      final score = .30 * recencyScore + .30 * transitionScore +
+          .25 * patternScore + .15 * frequencyScore;
+      return {'item': s, 'score': score, 'count': totals[s.id], 'pattern': patternScore};
+    }).toList();
+    out.sort((a, b) => (b['score'] as double).compareTo(a['score'] as double));
+    return out.take(candidateCount).toList();
   }
   double pow(double a,int b){var x=1.0;for(var i=0;i<b;i++)x*=a;return x;}
+  Future<void> _setCandidateCount(int value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('candidate-count', value);
+    if (mounted) setState(() => candidateCount = value);
+  }
   void _showFloatingMenu() {
     showModalBottomSheet<void>(
       context: context,
@@ -254,7 +307,7 @@ class _DashboardState extends State<Dashboard> {
   @override Widget build(BuildContext context){final c=counts,p=candidates;return Scaffold(floatingActionButton:FloatingActionButton.extended(onPressed:_showFloatingMenu,icon:const Icon(Icons.menu_open),label:const Text('Menu')),appBar:AppBar(title:const Text('🎡 Litmatch Algoritma',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(tooltip:'Aktifkan floating bubble',onPressed:_enableFloatingBubble,icon:const Icon(Icons.bubble_chart)),IconButton(tooltip:'Hentikan floating bubble',onPressed:_disableFloatingBubble,icon:const Icon(Icons.stop_circle_outlined))]),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
     Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Hasil terbaru dari Batuice',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:12),if(latestResult==null)const Text('Menunggu hasil ronde dari API…') else Row(children:[Text(iconFor(latestResult!.id),style:const TextStyle(fontSize:38)),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(item(latestResult!.id).name,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold)),Text('Ronde #${latestResult!.round ?? '—'}'),Text(DateTime.fromMillisecondsSinceEpoch(latestResult!.time).toLocal().toString())]))]),const SizedBox(height:12),Row(children:[_stat('Total ronde', '${history.length}'),_stat('Simbol muncul','${c.values.where((v)=>v>0).length}/8'),_stat('Ronde terakhir',latestResult?.round?.toString()??'—')])]))),
     _syncCard(),
-    const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('🔮 3 kandidat berikutnya',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:10),if(p.isEmpty)const Text('Tambahkan hasil untuk mulai menghitung kandidat.') else ...p.asMap().entries.map((e)=>ListTile(leading:CircleAvatar(child:Text('${e.key+1}')),title:Text('${(e.value['item'] as SymbolItem).emoji}  ${(e.value['item'] as SymbolItem).name}'),subtitle:LinearProgressIndicator(value:e.value['score'] as double),trailing:Text('${((e.value['score'] as double)*100).toStringAsFixed(1)}%'))),const Text('Estimasi heuristik dari frekuensi berbobot recency (55%), transisi (30%), dan frekuensi keseluruhan (15%). Bukan prediksi pasti atau akses algoritma internal Litmatch.',style:TextStyle(fontSize:12,color:Colors.white60))]))),
+    const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('🔮 $candidateCount kandidat berikutnya',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:8),Row(children:[const Expanded(child:Text('Jumlah kandidat di aplikasi & bubble')),DropdownButton<int>(value:candidateCount,items:const [3,4,5].map((v)=>DropdownMenuItem(value:v,child:Text('$v kandidat'))).toList(),onChanged:(v){if(v!=null)_setCandidateCount(v);})]),const SizedBox(height:8),if(p.isEmpty)const Text('Menunggu data ronde dari API Batuice.') else ...p.asMap().entries.map((e)=>ListTile(leading:CircleAvatar(child:Text('${e.key+1}')),title:Text('${(e.value['item'] as SymbolItem).emoji}  ${(e.value['item'] as SymbolItem).name}'),subtitle:LinearProgressIndicator(value:e.value['score'] as double),trailing:Text('${((e.value['score'] as double)*100).toStringAsFixed(1)}'))),const Text('Skor analisis: recency 30%, transisi setelah ronde terakhir 30%, kemiripan jarak kemunculan 25%, frekuensi 15%. Ini model statistik dari hasil Batuice, bukan algoritma internal Litmatch dan bukan probabilitas terkalibrasi.',style:TextStyle(fontSize:12,color:Colors.white60))]))),
     const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('📊 Frekuensi simbol',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:10),GridView.count(crossAxisCount:4,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),children:symbols.map((s)=>Column(mainAxisSize:MainAxisSize.min,children:[Text(iconFor(s.id),style:const TextStyle(fontSize:26)),Text('${c[s.id]}',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),Text(s.name,textAlign:TextAlign.center,style:const TextStyle(fontSize:10))])).toList())]))),
     const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('🧾 Riwayat hasil',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),if(history.isEmpty)const Text('Belum ada hasil tersimpan.') else ...history.asMap().entries.toList().reversed.map((e)=>ListTile(dense:true,leading:Text(iconFor(e.value.id),style:const TextStyle(fontSize:24)),title:Text('${item(e.value.id).name} • Ronde #${e.value.round ?? '—'}'),subtitle:Text(DateTime.fromMillisecondsSinceEpoch(e.value.time).toLocal().toString()),trailing:const Icon(Icons.cloud_done)))]))),
     const SizedBox(height:12),const Text('Hasil dan kandidat dimuat otomatis dari API Batuice. Sinkronisasi diperiksa setiap 5 detik.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white54,fontSize:11))
