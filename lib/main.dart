@@ -396,7 +396,57 @@ class _DashboardState extends State<Dashboard> {
     _syncCard(),
     const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('🔮 $candidateCount kandidat berikutnya',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:8),Row(children:[const Expanded(child:Text('Jumlah kandidat di aplikasi & bubble')),DropdownButton<int>(value:candidateCount,items:const [3,4,5].map((v)=>DropdownMenuItem(value:v,child:Text('$v kandidat'))).toList(),onChanged:(v){if(v!=null)_setCandidateCount(v);})]),const SizedBox(height:8),if(p.isEmpty)const Text('Menunggu data ronde dari API Batuice.') else ...p.asMap().entries.map((e)=>ListTile(leading:CircleAvatar(child:Text('${e.key+1}')),title:Text('${(e.value['item'] as SymbolItem).emoji}  ${(e.value['item'] as SymbolItem).name} • ${multipliers[(e.value['item'] as SymbolItem).id]}×'),subtitle:LinearProgressIndicator(value:e.value['score'] as double),trailing:Text('Skor ${((e.value['score'] as double)*100).toStringAsFixed(1)}'))),const Text('Skor urutan kandidat memakai recency 30%, transisi 30%, pola interval 25%, dan frekuensi 15%. Multiplier hadiah ditampilkan terpisah: 5×, 10×, 15×, 25×, atau 45×. Skor model bukan probabilitas terkalibrasi dan multiplier tidak membuat simbol lebih mungkin keluar.',style:TextStyle(fontSize:12,color:Colors.white60))]))),
     const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('📊 Frekuensi simbol',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:10),GridView.count(crossAxisCount:4,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),children:symbols.map((s)=>Column(mainAxisSize:MainAxisSize.min,children:[Text(iconFor(s.id),style:const TextStyle(fontSize:26)),Text('${c[s.id]}',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),Text(s.name,textAlign:TextAlign.center,style:const TextStyle(fontSize:10))])).toList())]))),
-    const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('🧾 Riwayat hari ini • $activeDateKey',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),if(history.isEmpty)const Text('Belum ada hasil untuk hari ini.') else ...history.reversed.map((e)=>ListTile(dense:true,leading:Text(iconFor(e.id),style:const TextStyle(fontSize:24)),title:Text('${item(e.id).name} • Ronde #${e.round ?? '—'}'),subtitle:Text(DateTime.fromMillisecondsSinceEpoch(e.time).toLocal().toString()),trailing:const Icon(Icons.cloud_done))),if(archives.isNotEmpty)ExpansionTile(title:Text('Arsip hari sebelumnya (${archives.length} hari)'),children:archives.keys.toList()..sort((a,b)=>b.compareTo(a))).map((day)=>ListTile(title:Text(day),subtitle:Text('${archives[day]!.length} ronde tersimpan'),onTap:()=>showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text('Arsip $day'),content:SizedBox(width:double.maxFinite,height:400,child:ListView(children:archives[day]!.map((e)=>ListTile(dense:true,title:Text('${item(e.id).name} • Ronde #${e.round}'),subtitle:Text(DateTime.fromMillisecondsSinceEpoch(e.time).toLocal().toString()))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Tutup'))]))))]))),
+    const SizedBox(height:12),
+    Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('🧾 Riwayat hari ini • $activeDateKey',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            if (history.isEmpty)
+              const Text('Belum ada hasil untuk hari ini.')
+            else
+              ...history.reversed.map((entry) => ListTile(
+                dense: true,
+                leading: Text(iconFor(entry.id), style: const TextStyle(fontSize: 24)),
+                title: Text('${item(entry.id).name} • Ronde #${entry.round ?? '—'}'),
+                subtitle: Text(DateTime.fromMillisecondsSinceEpoch(entry.time).toLocal().toString()),
+                trailing: const Icon(Icons.cloud_done),
+              )),
+            if (archives.isNotEmpty)
+              ExpansionTile(
+                title: Text('Arsip hari sebelumnya (${archives.length} hari)'),
+                children: (archives.keys.toList()..sort((a, b) => b.compareTo(a))).map((day) =>
+                  ListTile(
+                    title: Text(day),
+                    subtitle: Text('${archives[day]!.length} ronde tersimpan'),
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: Text('Arsip $day'),
+                        content: SizedBox(
+                          width: double.maxFinite,
+                          height: 400,
+                          child: ListView(
+                            children: archives[day]!.map((entry) => ListTile(
+                              dense: true,
+                              title: Text('${item(entry.id).name} • Ronde #${entry.round}'),
+                              subtitle: Text(DateTime.fromMillisecondsSinceEpoch(entry.time).toLocal().toString()),
+                            )).toList(),
+                          ),
+                        ),
+                        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup'))],
+                      ),
+                    ),
+                  ),
+                ).toList(),
+              ),
+          ],
+        ),
+      ),
+    ),
     const SizedBox(height:12),const Text('Hasil dan kandidat dimuat otomatis dari API Batuice. Sinkronisasi diperiksa setiap 5 detik.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white54,fontSize:11))
   ]));}
   Widget _stat(String label,String value)=>Expanded(child:Container(margin:const EdgeInsets.only(right:6),padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:const Color(0xff211b50),borderRadius:BorderRadius.circular(12)),child:Column(children:[Text(value,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold,color:Color(0xff65e5f0))),Text(label,style:const TextStyle(fontSize:11,color:Colors.white60))])));
