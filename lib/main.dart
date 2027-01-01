@@ -718,7 +718,8 @@ class _DashboardState extends State<Dashboard> {
   Future<void> _exportBackup() async {
     final payload={'format':'mentor-litmatch-backup-v1','exported_at':DateTime.now().toIso8601String(),
       'history':history.map((e)=>e.toJson()).toList(),
-      'archives':archives.map((k,v)=>MapEntry(k,v.map((e)=>e.toJson()).toList()))};
+      'archives':archives.map((k,v)=>MapEntry(k,v.map((e)=>e.toJson()).toList())),
+      'predictions':predictions};
     await _shareTextFile('mentor_litmatch_backup.json',const JsonEncoder.withIndent('  ').convert(payload),'application/json');
   }
 
@@ -740,13 +741,16 @@ class _DashboardState extends State<Dashboard> {
       final decoded=jsonDecode(utf8.decode(picked.files.single.bytes!));
       if(decoded is! Map||decoded['format']!='mentor-litmatch-backup-v1'||decoded['history'] is! List||decoded['archives'] is! Map)throw const FormatException('Format backup tidak dikenal');
       final restoredHistory=(decoded['history'] as List).map(ResultEntry.fromJson).whereType<ResultEntry>().where((e)=>e.source=='batuice'&&e.round!=null).toList();
+      final restoredPredictions = decoded['predictions'] is List
+        ? (decoded['predictions'] as List).whereType<Map>().map((v) => Map<String, dynamic>.from(v)).toList()
+        : <Map<String, dynamic>>[];
       final restoredArchives=<String,List<ResultEntry>>{};
       for(final entry in (decoded['archives'] as Map).entries){
         if(entry.value is List)restoredArchives[entry.key.toString()]=(entry.value as List).map(ResultEntry.fromJson).whereType<ResultEntry>().toList();
       }
       final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Pulihkan backup?'),content:const Text('Data aktif dan arsip saat ini akan diganti oleh isi backup.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Pulihkan'))]));
       if(ok!=true)return;
-      setState((){history=restoredHistory;archives=restoredArchives;});
+      setState((){history=restoredHistory;archives=restoredArchives;predictions=restoredPredictions;});
       await _saveAll();
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Backup berhasil dipulihkan.')));
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Backup tidak valid: '+e.toString())));}
