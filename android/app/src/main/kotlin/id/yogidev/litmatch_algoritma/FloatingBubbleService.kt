@@ -12,6 +12,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -27,6 +29,13 @@ class FloatingBubbleService : Service() {
     private lateinit var bubbleParams: WindowManager.LayoutParams
     private var panelParams: WindowManager.LayoutParams? = null
     private var candidateText: TextView? = null
+    private val refreshHandler = Handler(Looper.getMainLooper())
+    private val refreshRunnable = object : Runnable {
+        override fun run() {
+            candidateText?.text = candidateSummary()
+            refreshHandler.postDelayed(this, 5_000L)
+        }
+    }
     private var downX = 0f
     private var downY = 0f
     private var startX = 0
@@ -50,6 +59,8 @@ class FloatingBubbleService : Service() {
     }
 
     private fun candidateSummary(): String {
+        val candidateCount = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+            .getInt("flutter.candidate-count", 3).coerceIn(3, 5)
         val names = linkedMapOf(
             "princess" to "👸 Putri", "boxing" to "🥊 Sarung tinju",
             "balloons" to "🎈 Balon", "ring" to "🛟 Pelampung",
@@ -66,33 +77,40 @@ class FloatingBubbleService : Service() {
                     ?.optString("id")?.takeIf { names.containsKey(it) }
             }
             if (history.isEmpty()) return "Belum ada hasil ronde Batuice yang valid."
-            val counts = names.keys.associateWith { id -> history.count { it == id } }
-            val recent = names.keys.associateWith { 0.0 }.toMutableMap()
-            val transitions = names.keys.associateWith { 0 }.toMutableMap()
-            history.forEachIndexed { index, id ->
-                recent[id] = (recent[id] ?: 0.0) + Math.pow(0.965, (history.size - 1 - index).toDouble())
+            val positions = names.keys.associateWith { id ->
+                history.mapIndexedNotNull { index, value -> if (value == id) index else null }
             }
-            val last = history.last()
-            var transitionTotal = 0
+            val recent = names.keys.associateWith { id ->
+                history.mapIndexed { index, value ->
+                    if (value == id) Math.pow(0.97, (history.size - 1 - index).toDouble()) else 0.0
+                }.sum()
+            }
+            val transition = names.keys.associateWith { 1.0 }.toMutableMap()
             for (i in 0 until history.size - 1) {
-                if (history[i] == last) {
+                if (history[i] == history.last()) {
                     val next = history[i + 1]
-                    transitions[next] = (transitions[next] ?: 0) + 1
-                    transitionTotal++
+                    transition[next] = (transition[next] ?: 1.0) + 1.0
                 }
             }
-            val maxRecent = (recent.values.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
+            val transitionTotal = transition.values.sum().coerceAtLeast(1.0)
+            val maxRecent = (recent.values.maxOrNull() ?: 0.000001).coerceAtLeast(0.000001)
+            val counts = names.keys.associateWith { id -> history.count { it == id } }
             val maxCount = (counts.values.maxOrNull() ?: 1).coerceAtLeast(1)
-            val maxTransition = (transitions.values.maxOrNull() ?: 1).coerceAtLeast(1)
             names.keys.map { id ->
-                val countScore = (counts[id] ?: 0).toDouble() / maxCount
-                val transitionScore = if (transitionTotal > 0)
-                    (transitions[id] ?: 0).toDouble() / maxTransition else countScore
-                val score = 0.55 * ((recent[id] ?: 0.0) / maxRecent) +
-                    0.30 * transitionScore + 0.15 * countScore
+                val hits = positions[id] ?: emptyList()
+                val pattern = if (hits.size < 2) 0.0 else {
+                    val gaps = hits.zipWithNext { a, b -> b - a }
+                    val averageGap = gaps.average().coerceAtLeast(1.0)
+                    val currentGap = history.size - 1 - hits.last()
+                    (1.0 - kotlin.math.abs(currentGap - averageGap) / averageGap).coerceIn(0.0, 1.0)
+                }
+                val score = 0.30 * ((recent[id] ?: 0.0) / maxRecent) +
+                    0.30 * ((transition[id] ?: 1.0) / transitionTotal) +
+                    0.25 * pattern +
+                    0.15 * ((counts[id] ?: 0).toDouble() / maxCount)
                 Pair(id, score)
-            }.sortedByDescending { it.second }.take(3).mapIndexed { index, item ->
-                "${index + 1}. ${names[item.first]} — ${"%.1f".format(item.second * 100)}%"
+            }.sortedByDescending { it.second }.take(candidateCount).mapIndexed { index, item ->
+                "${index + 1}. ${names[item.first]} — skor ${"%.1f".format(item.second * 100)}"
             }.joinToString("\n")
         } catch (_: Exception) {
             "Tidak dapat membaca riwayat. Buka aplikasi utama untuk memeriksa data."
@@ -172,12 +190,14 @@ class FloatingBubbleService : Service() {
             typeface = Typeface.DEFAULT_BOLD
         })
         candidateText = TextView(this).apply {
-            text = "3 kandidat: ${candidateSummary()}"
+            text = candidateSummary()
             textSize = 12f
             setTextColor(Color.LTGRAY)
             setPadding(0, dp(5), 0, dp(7))
         }
         content.addView(candidateText)
+        refreshHandler.removeCallbacks(refreshRunnable)
+        refreshHandler.postDelayed(refreshRunnable, 5_000L)
         content.addView(TextView(this).apply {
             text = "Sumber hasil: API Batuice"
             textSize = 11f
@@ -224,6 +244,7 @@ class FloatingBubbleService : Service() {
         }
 
     private fun removePanel() {
+        refreshHandler.removeCallbacks(refreshRunnable)
         panel?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
         panel = null
         panelParams = null
@@ -260,6 +281,7 @@ class FloatingBubbleService : Service() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
+        refreshHandler.removeCallbacks(refreshRunnable)
         removePanel()
         bubble?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
         bubble = null
