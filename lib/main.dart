@@ -78,17 +78,23 @@ class _DashboardState extends State<Dashboard> {
 
 
   static const String _apiUrl = 'https://yogidev.web.id/batuice-api/v1/results?limit=1000';
-  static const Duration _syncInterval = Duration(seconds: 10);
+  static const Duration _syncInterval = Duration(seconds: 5);
   final HttpClient _httpClient = HttpClient()..connectionTimeout = const Duration(seconds: 12);
   Timer? _syncTimer;
   List<ResultEntry> history = [];
-  String selected = symbols.first.id;
+  final Map<String, String> _apiIcons = {};
   bool loading = true;
   bool syncing = false;
   String syncStatus = 'Menunggu sinkronisasi';
   DateTime? lastSync;
 
   SymbolItem item(String id) => symbols.firstWhere((s) => s.id == id);
+  String iconFor(String id) => _apiIcons[id] ?? item(id).emoji;
+  ResultEntry? get latestResult {
+    if (history.isEmpty) return null;
+    final sorted = [...history]..sort((a, b) => (b.round ?? -1).compareTo(a.round ?? -1));
+    return sorted.first;
+  }
 
   @override
   void initState() {
@@ -162,6 +168,8 @@ class _DashboardState extends State<Dashboard> {
         final id = _symbolId(row);
         final date = DateTime.tryParse((row['time_wib'] ?? '').toString());
         if (id == null || date == null) continue;
+        final apiSymbol = (row['symbol'] ?? '').toString().trim();
+        if (apiSymbol.isNotEmpty) _apiIcons[id] = apiSymbol;
         incoming.add(ResultEntry(id, date.millisecondsSinceEpoch,
           round: row['round'] as int, source: 'batuice'));
       }
@@ -169,7 +177,7 @@ class _DashboardState extends State<Dashboard> {
       final fresh = incoming.where((e) => !existingRounds.contains(e.round)).toList();
       if (fresh.isNotEmpty) {
         history.addAll(fresh);
-        history.sort((a, b) => a.time.compareTo(b.time));
+        history.sort((a, b) => (a.round ?? -1).compareTo(b.round ?? -1));
         await save();
       }
       if (!mounted) return;
@@ -205,10 +213,6 @@ class _DashboardState extends State<Dashboard> {
     ),
   );
   Future<void> save() async {final p=await SharedPreferences.getInstance();await p.setString(storageKey,jsonEncode(history.map((e)=>e.toJson()).toList()));}
-  Future<void> add() async {setState(()=>history.add(ResultEntry(selected,DateTime.now().millisecondsSinceEpoch)));await save();}
-  Future<void> remove(int i) async {setState(()=>history.removeAt(i));await save();}
-  Future<void> clear() async {if(await confirm('Hapus seluruh riwayat?')){setState(()=>history=[]);await save();}}
-  Future<bool> confirm(String message) async => await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Konfirmasi'),content:Text(message),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Hapus'))]))??false;
   Map<String,int> get counts {final c={for(final s in symbols)s.id:0};for(final h in history){c[h.id]=(c[h.id]??0)+1;}return c;}
   List<Map<String,dynamic>> get candidates {
     if(history.isEmpty)return [];
@@ -221,8 +225,6 @@ class _DashboardState extends State<Dashboard> {
     out.sort((a,b)=>(b['score'] as double).compareTo(a['score'] as double));return out.take(3).toList();
   }
   double pow(double a,int b){var x=1.0;for(var i=0;i<b;i++)x*=a;return x;}
-  Future<void> exportData() async {final data=jsonEncode({'version':1,'history':history.map((e)=>e.toJson()).toList()});await Share.share(data,subject:'Backup Litmatch Algoritma JSON');}
-  Future<void> importData() async {final r=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json'],withData:true);if(r==null)return;try{final decoded=jsonDecode(utf8.decode(r.files.single.bytes!));final list=(decoded is Map?decoded['history']:decoded) as List;final imported=list.map(ResultEntry.fromJson).whereType<ResultEntry>().toList();setState(()=>history=imported);await save();if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('${imported.length} hasil berhasil diimpor')));}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('File JSON tidak valid')));}}
   void _showFloatingMenu() {
     showModalBottomSheet<void>(
       context: context,
@@ -241,25 +243,9 @@ class _DashboardState extends State<Dashboard> {
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               ),
               ListTile(
-                leading: const Icon(Icons.add_circle_outline, color: Color(0xffcbbaff)),
-                title: const Text('Simpan hasil terpilih'),
-                subtitle: const Text('Catat simbol yang dipilih saat ini'),
-                onTap: () { Navigator.pop(sheetContext); add(); },
-              ),
-              ListTile(
-                leading: const Icon(Icons.file_download_outlined),
-                title: const Text('Impor data JSON'),
-                onTap: () { Navigator.pop(sheetContext); importData(); },
-              ),
-              ListTile(
-                leading: const Icon(Icons.ios_share),
-                title: const Text('Ekspor / backup JSON'),
-                onTap: () { Navigator.pop(sheetContext); exportData(); },
-              ),
-              ListTile(
-                leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                title: const Text('Hapus seluruh riwayat'),
-                onTap: () { Navigator.pop(sheetContext); clear(); },
+                leading: const Icon(Icons.refresh),
+                title: const Text('Sinkronkan data Batuice sekarang'),
+                onTap: () { Navigator.pop(sheetContext); _syncFromBatuice(); },
               ),
             ],
           ),
@@ -267,13 +253,13 @@ class _DashboardState extends State<Dashboard> {
       ),
     );
   }
-  @override Widget build(BuildContext context){final c=counts,p=candidates;return Scaffold(floatingActionButton:FloatingActionButton.extended(onPressed:_showFloatingMenu,icon:const Icon(Icons.menu_open),label:const Text('Menu')),appBar:AppBar(title:const Text('🎡 Litmatch Algoritma',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(tooltip:'Aktifkan floating bubble',onPressed:_enableFloatingBubble,icon:const Icon(Icons.bubble_chart)),IconButton(tooltip:'Hentikan floating bubble',onPressed:_disableFloatingBubble,icon:const Icon(Icons.stop_circle_outlined)),IconButton(tooltip:'Ekspor backup',onPressed:exportData,icon:const Icon(Icons.ios_share))]),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
-    Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Catat hasil terbaru',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:12),DropdownButtonFormField<String>(value:selected,decoration:const InputDecoration(labelText:'Pilih simbol',border:OutlineInputBorder()),items:symbols.map((s)=>DropdownMenuItem(value:s.id,child:Text('${s.emoji}  ${s.name}'))).toList(),onChanged:(v)=>setState(()=>selected=v??selected)),const SizedBox(height:12),SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:add,icon:const Icon(Icons.add),label:const Text('Simpan hasil'))),const SizedBox(height:12),Row(children:[_stat('Total', '${history.length}'),_stat('Simbol muncul','${c.values.where((v)=>v>0).length}/8'),_stat('Terakhir',history.isEmpty?'—':item(history.last.id).emoji)])]))),
+  @override Widget build(BuildContext context){final c=counts,p=candidates;return Scaffold(floatingActionButton:FloatingActionButton.extended(onPressed:_showFloatingMenu,icon:const Icon(Icons.menu_open),label:const Text('Menu')),appBar:AppBar(title:const Text('🎡 Litmatch Algoritma',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(tooltip:'Aktifkan floating bubble',onPressed:_enableFloatingBubble,icon:const Icon(Icons.bubble_chart)),IconButton(tooltip:'Hentikan floating bubble',onPressed:_disableFloatingBubble,icon:const Icon(Icons.stop_circle_outlined))]),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
+    Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Hasil terbaru dari Batuice',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:12),if(latestResult==null)const Text('Menunggu hasil ronde dari API…') else Row(children:[Text(iconFor(latestResult!.id),style:const TextStyle(fontSize:38)),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(item(latestResult!.id).name,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold)),Text('Ronde #${latestResult!.round ?? '—'}'),Text(DateTime.fromMillisecondsSinceEpoch(latestResult!.time).toLocal().toString())]))]),const SizedBox(height:12),Row(children:[_stat('Total ronde', '${history.length}'),_stat('Simbol muncul','${c.values.where((v)=>v>0).length}/8'),_stat('Ronde terakhir',latestResult?.round?.toString()??'—')])]))),
     _syncCard(),
     const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('🔮 3 kandidat berikutnya',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:10),if(p.isEmpty)const Text('Tambahkan hasil untuk mulai menghitung kandidat.') else ...p.asMap().entries.map((e)=>ListTile(leading:CircleAvatar(child:Text('${e.key+1}')),title:Text('${(e.value['item'] as SymbolItem).emoji}  ${(e.value['item'] as SymbolItem).name}'),subtitle:LinearProgressIndicator(value:e.value['score'] as double),trailing:Text('${((e.value['score'] as double)*100).toStringAsFixed(1)}%'))),const Text('Estimasi heuristik dari frekuensi berbobot recency (55%), transisi (30%), dan frekuensi keseluruhan (15%). Bukan prediksi pasti atau akses algoritma internal Litmatch.',style:TextStyle(fontSize:12,color:Colors.white60))]))),
-    const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('📊 Frekuensi simbol',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:10),GridView.count(crossAxisCount:4,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),children:symbols.map((s)=>Column(mainAxisSize:MainAxisSize.min,children:[Text(s.emoji,style:const TextStyle(fontSize:26)),Text('${c[s.id]}',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),Text(s.name,textAlign:TextAlign.center,style:const TextStyle(fontSize:10))])).toList())]))),
-    const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(children:[const Expanded(child:Text('🧾 Riwayat hasil',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold))),IconButton(onPressed:importData,tooltip:'Impor JSON',icon:const Icon(Icons.file_download)),IconButton(onPressed:clear,tooltip:'Hapus semua',icon:const Icon(Icons.delete_forever,color:Colors.redAccent))]),if(history.isEmpty)const Text('Belum ada hasil tersimpan.') else ...history.asMap().entries.toList().reversed.map((e)=>ListTile(dense:true,leading:Text(item(e.value.id).emoji,style:const TextStyle(fontSize:24)),title:Text(item(e.value.id).name),subtitle:Text(DateTime.fromMillisecondsSinceEpoch(e.value.time).toLocal().toString()),trailing:IconButton(icon:const Icon(Icons.close),onPressed:()=>remove(e.key))))]))),
-    const SizedBox(height:12),const Text('Data manual dan sinkronisasi Batuice tersimpan lokal. Gunakan ekspor JSON untuk cadangan.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white54,fontSize:11))
+    const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('📊 Frekuensi simbol',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:10),GridView.count(crossAxisCount:4,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),children:symbols.map((s)=>Column(mainAxisSize:MainAxisSize.min,children:[Text(iconFor(s.id),style:const TextStyle(fontSize:26)),Text('${c[s.id]}',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),Text(s.name,textAlign:TextAlign.center,style:const TextStyle(fontSize:10))])).toList())]))),
+    const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(children:[const Expanded(child:Text('🧾 Riwayat hasil',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold))),IconButton(onPressed:importData,tooltip:'Impor JSON',icon:const Icon(Icons.file_download)),IconButton(onPressed:clear,tooltip:'Hapus semua',icon:const Icon(Icons.delete_forever,color:Colors.redAccent))]),if(history.isEmpty)const Text('Belum ada hasil tersimpan.') else ...history.asMap().entries.toList().reversed.map((e)=>ListTile(dense:true,leading:Text(iconFor(e.value.id),style:const TextStyle(fontSize:24)),title:Text('${item(e.value.id).name} • Ronde #${e.value.round ?? '—'}'),subtitle:Text(DateTime.fromMillisecondsSinceEpoch(e.value.time).toLocal().toString()),trailing:const Icon(Icons.cloud_done)))]))),
+    const SizedBox(height:12),const Text('Hasil dan kandidat dimuat otomatis dari API Batuice. Sinkronisasi diperiksa setiap 5 detik.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white54,fontSize:11))
   ]));}
   Widget _stat(String label,String value)=>Expanded(child:Container(margin:const EdgeInsets.only(right:6),padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:const Color(0xff211b50),borderRadius:BorderRadius.circular(12)),child:Column(children:[Text(value,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold,color:Color(0xff65e5f0))),Text(label,style:const TextStyle(fontSize:11,color:Colors.white60))])));
 }
