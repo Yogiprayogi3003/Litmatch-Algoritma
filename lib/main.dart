@@ -431,56 +431,117 @@ class _DashboardState extends State<Dashboard> {
     if (history.isEmpty) return [];
     final n = history.length;
     final totals = counts;
-    final latestIndex = <String, int>{};
-    final positions = <String, List<int>>{for (final s in symbols) s.id: []};
+    final positions = <String, List<int>>{for (final symbol in symbols) symbol.id: []};
     for (var i = 0; i < n; i++) {
       positions[history[i].id]!.add(i);
-      latestIndex[history[i].id] = i;
     }
-    final transition = <String, double>{for (final s in symbols) s.id: 1.0};
-    var transitionTotal = 0.0;
-    final last = history.last.id;
-    for (var i = 0; i < n - 1; i++) {
-      if (history[i].id == last) {
-        transition[history[i + 1].id] = transition[history[i + 1].id]! + 1;
-        transitionTotal++;
-      }
+
+    // Multi-window frequency: short-term changes are weighted more heavily,
+    // while longer windows reduce overreaction to a small number of rounds.
+    double windowFrequency(String id, int window) {
+      final length = n < window ? n : window;
+      if (length == 0) return 0;
+      final start = n - length;
+      final hits = positions[id]!.where((index) => index >= start).length;
+      return hits / length;
     }
-    final transitionDenominator = transition.values.fold<double>(0, (a, b) => a + b);
-    final recent = <String, double>{};
-    final periodic = <String, double>{};
-    for (final s in symbols) {
+
+    final recentRaw = <String, double>{};
+    final transitionRaw = <String, double>{};
+    final intervalRaw = <String, double>{};
+    final stabilityRaw = <String, double>{};
+    final frequencyRaw = <String, double>{};
+
+    final lastId = history.last.id;
+    final transitionStart = n > 100 ? n - 100 : 0;
+    for (final symbol in symbols) {
+      final id = symbol.id;
+      final f10 = windowFrequency(id, 10);
+      final f30 = windowFrequency(id, 30);
+      final f100 = windowFrequency(id, 100);
+      frequencyRaw[id] = .50 * f10 + .30 * f30 + .20 * f100;
+
       var recency = 0.0;
-      for (var i = 0; i < n; i++) {
-        if (history[i].id == s.id) recency += pow(.97, n - 1 - i);
+      final recentStart = n > 30 ? n - 30 : 0;
+      for (var i = recentStart; i < n; i++) {
+        if (history[i].id == id) {
+          recency += pow(.88, n - 1 - i);
+        }
       }
-      recent[s.id] = recency;
-      final hits = positions[s.id]!;
-      if (hits.length < 2) {
-        periodic[s.id] = 0.0;
+      recentRaw[id] = recency;
+
+      // Laplace smoothing prevents a zero score when transition samples are sparse.
+      var transitionHits = 1.0;
+      var transitionSamples = 8.0;
+      for (var i = transitionStart; i < n - 1; i++) {
+        if (history[i].id == lastId) {
+          transitionSamples += 1;
+          if (history[i + 1].id == id) transitionHits += 1;
+        }
+      }
+      transitionRaw[id] = transitionHits / transitionSamples;
+
+      // Compare the current gap with the recent average gap. Reliability rises
+      // only when there are enough observed intervals.
+      final hits = positions[id]!;
+      if (hits.length < 3) {
+        intervalRaw[id] = 0.0;
+        stabilityRaw[id] = 0.0;
       } else {
+        final recentHits = hits.length > 7 ? hits.sublist(hits.length - 7) : hits;
         final gaps = <int>[];
-        for (var i = 1; i < hits.length; i++) {
-          gaps.add(hits[i] - hits[i - 1]);
+        for (var i = 1; i < recentHits.length; i++) {
+          gaps.add(recentHits[i] - recentHits[i - 1]);
         }
         final averageGap = gaps.reduce((a, b) => a + b) / gaps.length;
         final currentGap = n - 1 - hits.last;
-        final deviation = (currentGap - averageGap).abs() / averageGap.clamp(1.0, double.infinity);
-        periodic[s.id] = (1.0 - deviation).clamp(0.0, 1.0).toDouble();
+        final deviation = (currentGap - averageGap).abs() /
+            (averageGap < 1 ? 1 : averageGap);
+        intervalRaw[id] = (1.0 - deviation).clamp(0.0, 1.0).toDouble();
+
+        final mean = averageGap;
+        final variance = gaps
+            .map((gap) => (gap - mean) * (gap - mean))
+            .fold<double>(0, (sum, value) => sum + value) / gaps.length;
+        final coefficient = mean <= 0 ? 1.0 : variance.sqrt() / mean;
+        stabilityRaw[id] = (1.0 / (1.0 + coefficient)).clamp(0.0, 1.0).toDouble()
+            * (gaps.length / 6.0).clamp(0.0, 1.0);
       }
     }
-    final maxRecent = recent.values.fold<double>(0.000001, (a, b) => a > b ? a : b);
-    final maxCount = totals.values.fold<int>(1, (a, b) => a > b ? a : b);
-    final out = symbols.map((s) {
-      final recencyScore = recent[s.id]! / maxRecent;
-      final transitionScore = transition[s.id]! / transitionDenominator;
-      final frequencyScore = totals[s.id]! / maxCount;
-      final patternScore = periodic[s.id]!;
-      final score = .30 * recencyScore + .30 * transitionScore +
-          .25 * patternScore + .15 * frequencyScore;
-      return {'item': s, 'score': score, 'count': totals[s.id], 'pattern': patternScore};
+
+    double normalized(Map<String, double> values, String id) {
+      final maxValue = values.values.fold<double>(0.000001,
+          (a, b) => a > b ? a : b);
+      return values[id]! / maxValue;
+    }
+
+    final out = symbols.map((symbol) {
+      final id = symbol.id;
+      final recencyScore = normalized(recentRaw, id);
+      final transitionScore = normalized(transitionRaw, id);
+      final frequencyScore = normalized(frequencyRaw, id);
+      final patternScore = intervalRaw[id]!;
+      final stabilityScore = stabilityRaw[id]!;
+      // This is a ranking index, not a probability of the next outcome.
+      final score = .28 * recencyScore + .27 * transitionScore +
+          .25 * frequencyScore + .12 * patternScore + .08 * stabilityScore;
+      return {
+        'item': symbol,
+        'score': score,
+        'count': totals[id],
+        'pattern': patternScore,
+        'recency': recencyScore,
+        'transition': transitionScore,
+        'frequency': frequencyScore,
+        'stability': stabilityScore,
+      };
     }).toList();
-    out.sort((a, b) => (b['score'] as double).compareTo(a['score'] as double));
+
+    out.sort((a, b) {
+      final scoreOrder = (b['score'] as double).compareTo(a['score'] as double);
+      if (scoreOrder != 0) return scoreOrder;
+      return (b['count'] as int).compareTo(a['count'] as int);
+    });
     return out.take(candidateCount).toList();
   }
   double pow(double a,int b){var x=1.0;for(var i=0;i<b;i++)x*=a;return x;}
@@ -575,7 +636,7 @@ class _DashboardState extends State<Dashboard> {
       ])),
     const SizedBox(height: 13), _syncCard(),
     const SizedBox(height: 10), _connectionMonitor(),
-    const SizedBox(height: 17), _sectionHeading('Kandidat analisis', 'Urutan skor model • bukan probabilitas', Icons.auto_awesome_rounded),
+    const SizedBox(height: 17), _sectionHeading('Kandidat analisis', 'Peringkat multi-periode • indeks, bukan probabilitas', Icons.auto_awesome_rounded),
     _candidatePanel(p),
     const SizedBox(height: 16), _sectionHeading('Frekuensi simbol', 'Rekap kemunculan hari ini', Icons.bar_chart_rounded),
     _frequencyGrid(c),
@@ -597,6 +658,7 @@ class _DashboardState extends State<Dashboard> {
           Expanded(child: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(itemData.name,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700)),
             const SizedBox(height:5), ClipRRect(borderRadius:BorderRadius.circular(8),child:LinearProgressIndicator(value:score,minHeight:4)),
+            const SizedBox(height:4), Text('Frekuensi ${((e.value['frequency'] as double)*100).toStringAsFixed(0)}%  •  Transisi ${((e.value['transition'] as double)*100).toStringAsFixed(0)}%  •  Konsistensi ${((e.value['stability'] as double)*100).toStringAsFixed(0)}%', style: const TextStyle(fontSize:9,color:Colors.white54)),
           ])),
           const SizedBox(width:8), Text((score*100).toStringAsFixed(1),style:const TextStyle(color:Color(0xffffd36a),fontWeight:FontWeight.bold)),
         ]));
