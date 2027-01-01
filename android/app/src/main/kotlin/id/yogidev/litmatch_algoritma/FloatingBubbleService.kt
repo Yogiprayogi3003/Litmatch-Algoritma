@@ -27,7 +27,6 @@ class FloatingBubbleService : Service() {
     private lateinit var bubbleParams: WindowManager.LayoutParams
     private var panelParams: WindowManager.LayoutParams? = null
     private var candidateText: TextView? = null
-    private var latestText: TextView? = null
     private var downX = 0f
     private var downY = 0f
     private var startX = 0
@@ -59,13 +58,14 @@ class FloatingBubbleService : Service() {
         )
         return try {
             val raw = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
-                .getString("flutter.litmatch-algoritma-v1", null) ?: return "Belum ada hasil. Buka aplikasi untuk mulai mencatat."
+                .getString("flutter.litmatch-algoritma-v1", null) ?: return "Menunggu hasil ronde Batuice. Buka aplikasi untuk sinkronisasi."
             val array = org.json.JSONArray(raw)
             if (array.length() == 0) return "Belum ada hasil. Buka aplikasi untuk mulai mencatat."
             val history = (0 until array.length()).mapNotNull { i ->
-                array.optJSONObject(i)?.optString("id")?.takeIf { names.containsKey(it) }
+                array.optJSONObject(i)?.takeIf { it.optString("source") == "batuice" && it.has("round") }
+                    ?.optString("id")?.takeIf { names.containsKey(it) }
             }
-            if (history.isEmpty()) return "Belum ada hasil yang valid."
+            if (history.isEmpty()) return "Belum ada hasil ronde Batuice yang valid."
             val counts = names.keys.associateWith { id -> history.count { it == id } }
             val recent = names.keys.associateWith { 0.0 }.toMutableMap()
             val transitions = names.keys.associateWith { 0 }.toMutableMap()
@@ -179,44 +179,17 @@ class FloatingBubbleService : Service() {
         }
         content.addView(candidateText)
         content.addView(TextView(this).apply {
-            text = "Catat hasil (ketuk simbol)"
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(3), 0, dp(5))
-        })
-        latestText = TextView(this).apply {
-            text = ""
+            text = "Sumber hasil: API Batuice"
             textSize = 11f
             setTextColor(Color.rgb(190, 235, 200))
-        }
-        content.addView(latestText)
-
-        val symbolNames = linkedMapOf(
-            "princess" to "👸", "boxing" to "🥊",
-            "balloons" to "🎈", "ring" to "🛟",
-            "bear" to "🧸", "camera" to "📸",
-            "crown" to "👑", "icecream" to "🍦"
-        )
-        symbolNames.entries.chunked(4).forEach { group ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
+            setPadding(0, dp(5), 0, dp(8))
+        })
+        content.addView(actionButton("Buka aplikasi utama") {
+            val launch = packageManager.getLaunchIntentForPackage(packageName)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(launch)
             }
-            group.forEach { (id, emoji) ->
-                row.addView(actionButton(emoji) {
-                    saveResult(id, emoji)
-                }.apply {
-                    textSize = 20f
-                    contentDescription = "Catat hasil $emoji"
-                }, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                    marginEnd = dp(4)
-                    bottomMargin = dp(4)
-                })
-            }
-            content.addView(row)
-        }
-        content.addView(actionButton("Tutup panel") {
             removePanel()
         }, LinearLayout.LayoutParams(-1, dp(36)).apply {
             topMargin = dp(3)
@@ -238,21 +211,6 @@ class FloatingBubbleService : Service() {
         panel = container
         panelParams = params
         windowManager.addView(container, params)
-    }
-
-    private fun saveResult(symbolId: String, label: String) {
-        try {
-            val prefs = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
-            val key = "flutter.litmatch-algoritma-v1"
-            val old = prefs.getString(key, null)
-            val history = if (old.isNullOrBlank()) org.json.JSONArray() else org.json.JSONArray(old)
-            history.put(org.json.JSONObject().put("id", symbolId).put("time", System.currentTimeMillis()))
-            prefs.edit().putString(key, history.toString()).apply()
-            candidateText?.text = "3 kandidat: ${candidateSummary()}"
-            latestText?.text = "Tersimpan: ${label}"
-        } catch (_: Exception) {
-            latestText?.text = "Gagal menyimpan hasil. Coba lagi."
-        }
     }
 
     private fun actionButton(label: String, action: () -> Unit): TextView =
