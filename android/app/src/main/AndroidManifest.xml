@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
-        android:label="Litmatch Algoritma"
+        android:label="Mentor Litmatch"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -28,7 +28,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-enabled draggable floating shortcut for the Litmatch Algoritma companion app." />
+                android:value="User-enabled draggable floating shortcut for the Mentor Litmatch app." />
         </service>
         <meta-data android:name="flutterEmbedding" android:value="2" />
     </application>
