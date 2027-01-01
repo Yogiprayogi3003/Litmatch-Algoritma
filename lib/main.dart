@@ -40,7 +40,7 @@ class ResultEntry {
   }
 }
 class LitmatchApp extends StatelessWidget { const LitmatchApp({super.key});
-  @override Widget build(BuildContext context)=>MaterialApp(title:'Mentor Litmatch',debugShowCheckedModeBanner:false,theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xff8665ff),brightness:Brightness.dark),useMaterial3:true,scaffoldBackgroundColor:const Color(0xff100d2b)),home:const Dashboard());
+  @override Widget build(BuildContext context)=>MaterialApp(title:'Mentor Litmatch',debugShowCheckedModeBanner:false,theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xffa45bff),brightness:Brightness.dark),useMaterial3:true,scaffoldBackgroundColor:const Color(0xff10091f),appBarTheme:const AppBarTheme(backgroundColor:Color(0xff170d2d),foregroundColor:Colors.white,elevation:0),cardTheme:CardThemeData(color:const Color(0xff21183f),elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.all(Radius.circular(20)),side:BorderSide(color:Color(0x337c54c9)))),snackBarTheme:const SnackBarThemeData behavior:SnackBarBehavior.floating),home:const Dashboard());
 }
 class Dashboard extends StatefulWidget { const Dashboard({super.key}); @override State<Dashboard> createState()=>_DashboardState(); }
 class _DashboardState extends State<Dashboard> {
@@ -234,24 +234,36 @@ class _DashboardState extends State<Dashboard> {
     }
   }
 
-  Widget _syncCard() => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(14),
+  Widget _syncCard() {
+    final failed = syncStatus.startsWith('Gagal');
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 350),
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: const Color(0xff21183f),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: failed ? Colors.orangeAccent.withOpacity(.45) : const Color(0xff7654d8).withOpacity(.45)),
+        boxShadow: [BoxShadow(color: const Color(0xff7c4dff).withOpacity(.10), blurRadius: 18, offset: const Offset(0, 7))],
+      ),
       child: Row(children: [
-        Icon(syncing ? Icons.sync : (syncStatus.startsWith('Gagal') ? Icons.cloud_off : Icons.cloud_done),
-          color: syncStatus.startsWith('Gagal') ? Colors.orangeAccent : const Color(0xff65e5f0)),
-        const SizedBox(width: 10),
+        AnimatedRotation(
+          turns: syncing ? 1 : 0,
+          duration: const Duration(milliseconds: 900),
+          child: Container(width: 42, height: 42,
+            decoration: BoxDecoration(color: const Color(0xff65e5f0).withOpacity(.13), borderRadius: BorderRadius.circular(14)),
+            child: Icon(failed ? Icons.cloud_off_rounded : Icons.cloud_done_rounded, color: failed ? Colors.orangeAccent : const Color(0xff65e5f0))),
+        ),
+        const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Sinkronisasi Batuice', style: TextStyle(fontWeight: FontWeight.bold)),
-          Text(syncStatus, style: const TextStyle(fontSize: 12, color: Colors.white70)),
-          if (lastSync != null) Text('Pembaruan: ${lastSync!.toLocal().toString().substring(0, 19)}',
-            style: const TextStyle(fontSize: 10, color: Colors.white54)),
+          const Text('KONEKSI BATUICE', style: TextStyle(fontSize: 11, letterSpacing: 1.1, fontWeight: FontWeight.w800, color: Colors.white70)),
+          const SizedBox(height: 3),
+          AnimatedSwitcher(duration: const Duration(milliseconds: 250), child: Text(syncStatus, key: ValueKey(syncStatus), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.white))),
+          if (lastSync != null) Text('Update: ${lastSync!.toLocal().toString().substring(11, 19)}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
         ])),
-        IconButton(tooltip: 'Sinkronkan sekarang', onPressed: syncing ? null : _syncFromBatuice,
-          icon: const Icon(Icons.refresh)),
+        IconButton.filledTonal(tooltip: 'Sinkronkan sekarang', onPressed: syncing ? null : _syncFromBatuice, icon: const Icon(Icons.refresh_rounded)),
       ]),
-    ),
-  );
+    );
+  }
   String _dateKey(DateTime value) {
     final local = value.toLocal();
     return '${local.year.toString().padLeft(4, '0')}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
@@ -391,7 +403,7 @@ class _DashboardState extends State<Dashboard> {
       ),
     );
   }
-  @override Widget build(BuildContext context){final c=counts,p=candidates;return Scaffold(floatingActionButton:FloatingActionButton.extended(onPressed:_showFloatingMenu,icon:const Icon(Icons.menu_open),label:const Text('Menu')),appBar:AppBar(title:const Text('🎡 Litmatch Algoritma',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(tooltip:'Aktifkan floating bubble',onPressed:_enableFloatingBubble,icon:const Icon(Icons.bubble_chart)),IconButton(tooltip:'Hentikan floating bubble',onPressed:_disableFloatingBubble,icon:const Icon(Icons.stop_circle_outlined))]),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
+  @override Widget build(BuildContext context){final c=counts,p=candidates;return Scaffold(floatingActionButton:FloatingActionButton.extended(onPressed:_showFloatingMenu,icon:const Icon(Icons.menu_open),label:const Text('Menu')),appBar:AppBar(title:const Text('✨ Mentor Litmatch',style:TextStyle(fontWeight:FontWeight.w800,letterSpacing:.2)),actions:[IconButton(tooltip:'Aktifkan floating bubble',onPressed:_enableFloatingBubble,icon:const Icon(Icons.bubble_chart)),IconButton(tooltip:'Hentikan floating bubble',onPressed:_disableFloatingBubble,icon:const Icon(Icons.stop_circle_outlined))]),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
     Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Hasil terbaru dari Batuice',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:12),if(latestResult==null)const Text('Menunggu hasil ronde dari API…') else Row(children:[Text(iconFor(latestResult!.id),style:const TextStyle(fontSize:38)),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(item(latestResult!.id).name,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold)),Text('Ronde #${latestResult!.round ?? '—'}'),Text(DateTime.fromMillisecondsSinceEpoch(latestResult!.time).toLocal().toString())]))]),const SizedBox(height:12),Row(children:[_stat('Total ronde', '${history.length}'),_stat('Simbol muncul','${c.values.where((v)=>v>0).length}/8'),_stat('Ronde terakhir',latestResult?.round?.toString()??'—')])]))),
     _syncCard(),
     const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('🔮 $candidateCount kandidat berikutnya',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:8),Row(children:[const Expanded(child:Text('Jumlah kandidat di aplikasi & bubble')),DropdownButton<int>(value:candidateCount,items:const [3,4,5].map((v)=>DropdownMenuItem(value:v,child:Text('$v kandidat'))).toList(),onChanged:(v){if(v!=null)_setCandidateCount(v);})]),const SizedBox(height:8),if(p.isEmpty)const Text('Menunggu data ronde dari API Batuice.') else ...p.asMap().entries.map((e)=>ListTile(leading:CircleAvatar(child:Text('${e.key+1}')),title:Text('${(e.value['item'] as SymbolItem).emoji}  ${(e.value['item'] as SymbolItem).name} • ${multipliers[(e.value['item'] as SymbolItem).id]}×'),subtitle:LinearProgressIndicator(value:e.value['score'] as double),trailing:Text('Skor ${((e.value['score'] as double)*100).toStringAsFixed(1)}'))),const Text('Skor urutan kandidat memakai recency 30%, transisi 30%, pola interval 25%, dan frekuensi 15%. Multiplier hadiah ditampilkan terpisah: 5×, 10×, 15×, 25×, atau 45×. Skor model bukan probabilitas terkalibrasi dan multiplier tidak membuat simbol lebih mungkin keluar.',style:TextStyle(fontSize:12,color:Colors.white60))]))),
