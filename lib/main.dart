@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:file_picker/file_picker.dart';
 
 void main() => runApp(const LitmatchApp());
 
@@ -111,7 +113,7 @@ class _DashboardState extends State<Dashboard> {
 
 
   static const String _apiUrl = 'https://yogidev.web.id/batuice-api/v1/results?limit=1000';
-  static const Duration _syncInterval = Duration(seconds: 5);
+  static const Duration _defaultSyncInterval = Duration(seconds: 5);
   final HttpClient _httpClient = HttpClient()..connectionTimeout = const Duration(seconds: 12);
   Timer? _syncTimer;
   Timer? _dayTimer;
@@ -125,6 +127,11 @@ class _DashboardState extends State<Dashboard> {
   String syncStatus = 'Menunggu sinkronisasi';
   DateTime? lastSync;
   int selectedTab = 0;
+  int refreshSeconds = 5;
+  int failedSyncs = 0;
+  Duration? lastLatency;
+  DateTime? selectedHistoryDate;
+  bool compactMode = false;
   final TextEditingController historySearch = TextEditingController();
 
   SymbolItem item(String id) => symbols.firstWhere((s) => s.id == id);
@@ -153,6 +160,8 @@ class _DashboardState extends State<Dashboard> {
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     candidateCount = p.getInt('candidate-count') ?? 3;
+    refreshSeconds = p.getInt('refresh-seconds') ?? 5;
+    compactMode = p.getBool('compact-mode') ?? false;
     final today = _dateKey(DateTime.now());
     activeDateKey = p.getString(activeDateStorageKey) ?? today;
     try {
@@ -189,7 +198,7 @@ class _DashboardState extends State<Dashboard> {
     if (mounted) setState(() => loading = false);
     if (!mounted) return;
     _syncFromBatuice();
-    _syncTimer = Timer.periodic(_syncInterval, (_) => _syncFromBatuice());
+    _syncTimer = Timer.periodic(Duration(seconds: refreshSeconds), (_) => _syncFromBatuice());
   }
 
   String? _symbolId(dynamic row) {
@@ -216,6 +225,7 @@ class _DashboardState extends State<Dashboard> {
   Future<void> _syncFromBatuice() async {
     if (syncing || !mounted) return;
     syncing = true;
+    final started = DateTime.now();
     try {
       final request = await _httpClient.getUrl(Uri.parse(_apiUrl)).timeout(const Duration(seconds: 15));
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
@@ -252,6 +262,8 @@ class _DashboardState extends State<Dashboard> {
         history.sort((a, b) => (a.round ?? 0).compareTo(b.round ?? 0));
       }
       if (fresh.isNotEmpty || archiveChanged) await _saveAll();
+      failedSyncs = 0;
+      lastLatency = DateTime.now().difference(started);
       if (!mounted) return;
       final nextStatus = fresh.isEmpty
         ? 'Terhubung • tidak ada ronde baru'
@@ -263,10 +275,13 @@ class _DashboardState extends State<Dashboard> {
         });
       }
     } catch (e) {
+      failedSyncs++;
+      lastLatency = DateTime.now().difference(started);
       final errorStatus = 'Gagal sinkronisasi: ${e is SocketException ? 'jaringan tidak tersedia' : e.toString()}';
       if (mounted && syncStatus != errorStatus) setState(() => syncStatus = errorStatus);
     } finally {
       syncing = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -467,7 +482,7 @@ class _DashboardState extends State<Dashboard> {
   Widget build(BuildContext context) {
     final c = counts;
     final p = candidates;
-    final pages = [_dashboardPage(c, p), _analysisPage(c), _historyPage()];
+    final pages = [_dashboardPage(c, p), _analysisPage(c), _historyPage(), _settingsPage()];
     return Scaffold(
       appBar: AppBar(title: const Text('✨ Mentor Litmatch', style: TextStyle(fontWeight: FontWeight.w900)),
         actions: [
@@ -485,6 +500,7 @@ class _DashboardState extends State<Dashboard> {
           NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard_rounded), label: 'Beranda'),
           NavigationDestination(icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights_rounded), label: 'Analisis'),
           NavigationDestination(icon: Icon(Icons.history_outlined), selectedIcon: Icon(Icons.history_rounded), label: 'Riwayat'),
+          NavigationDestination(icon: Icon(Icons.tune_rounded), selectedIcon: Icon(Icons.settings_rounded), label: 'Setelan'),
         ]),
     );
   }
@@ -519,6 +535,7 @@ class _DashboardState extends State<Dashboard> {
         ]),
       ])),
     const SizedBox(height: 13), _syncCard(),
+    const SizedBox(height: 10), _connectionMonitor(),
     const SizedBox(height: 17), _sectionHeading('Kandidat analisis', 'Urutan skor model • bukan probabilitas', Icons.auto_awesome_rounded),
     _candidatePanel(p),
     const SizedBox(height: 16), _sectionHeading('Frekuensi simbol', 'Rekap kemunculan hari ini', Icons.bar_chart_rounded),
@@ -586,12 +603,96 @@ class _DashboardState extends State<Dashboard> {
       const SizedBox(height:12),Text('Hari ini • '+activeDateKey+' • '+filtered.length.toString()+' hasil',style:const TextStyle(fontWeight:FontWeight.w800)),
       if(filtered.isEmpty) const Padding(padding:EdgeInsets.all(20),child:Text('Tidak ada hasil yang cocok.'))
       else ...filtered.map((e)=>_historyTile(e)),
+      const SizedBox(height:14), _sectionHeading('Kalender statistik','Pilih tanggal untuk melihat arsip',Icons.calendar_month_rounded),
+      Card(child: ListTile(leading:const Icon(Icons.event_available_rounded),title:Text(selectedHistoryDate == null ? 'Pilih tanggal' : _dateKey(selectedHistoryDate!)),subtitle:const Text('Lihat hasil pada tanggal tertentu'),trailing:const Icon(Icons.chevron_right_rounded),onTap:_pickHistoryDate)),
+      if(selectedHistoryDate != null) ..._entriesForDate(selectedHistoryDate!).map((e)=>_historyTile(e)),
       if(days.isNotEmpty) ...[
         const SizedBox(height:14),_sectionHeading('Arsip tanggal',days.length.toString()+' hari tersimpan',Icons.calendar_month_rounded),
         ...days.map((day)=>Card(child:ListTile(leading:const Icon(Icons.calendar_today_rounded),title:Text(day),
           subtitle:Text((archives[day]?.length??0).toString()+' ronde tersimpan'),trailing:const Icon(Icons.chevron_right_rounded),onTap:()=>_showArchive(day)))),
       ],
     ]);
+  }
+
+
+  Widget _connectionMonitor() => Card(child: Padding(padding:const EdgeInsets.all(12),child:Row(children:[
+    Icon(syncStatus.startsWith('Gagal')?Icons.wifi_off_rounded:Icons.wifi_rounded,color:syncStatus.startsWith('Gagal')?Colors.orangeAccent:const Color(0xff65e5f0)),
+    const SizedBox(width:9),
+    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(syncStatus.startsWith('Gagal')?'API tidak tersedia':'API Batuice '+(lastSync==null?'memeriksa':'online'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
+      Text('Refresh '+refreshSeconds.toString()+'s • Gagal berturut-turut: '+failedSyncs.toString()+' • Latensi: '+(lastLatency?.inMilliseconds??0).toString()+' ms',style:const TextStyle(fontSize:10,color:Colors.white60)),
+    ])),
+    IconButton(tooltip:'Coba lagi',onPressed:syncing?null:_syncFromBatuice,icon:const Icon(Icons.refresh_rounded)),
+  ])));
+
+  Future<void> _pickHistoryDate() async {
+    final chosen=await showDatePicker(context:context,initialDate:selectedHistoryDate??DateTime.now(),firstDate:DateTime(2020),lastDate:DateTime.now().add(const Duration(days:1)));
+    if(chosen!=null&&mounted)setState(()=>selectedHistoryDate=chosen);
+  }
+
+  List<ResultEntry> _entriesForDate(DateTime date) {
+    final key=_dateKey(date);
+    final source=key==activeDateKey?history:(archives[key]??<ResultEntry>[]);
+    return [...source]..sort((a,b)=>(b.round??0).compareTo(a.round??0));
+  }
+
+  Widget _settingsPage() => _shell([
+    _sectionHeading('Pengaturan','Atur pengalaman Mentor Litmatch',Icons.tune_rounded),
+    Card(child:Column(children:[
+      ListTile(leading:const Icon(Icons.speed_rounded),title:const Text('Interval sinkronisasi'),subtitle:Text('Setiap '+refreshSeconds.toString()+' detik'),trailing:DropdownButton<int>(value:refreshSeconds,items:const [5,10,15,30,60].map((v)=>DropdownMenuItem(value:v,child:Text(v.toString()+'s'))).toList(),onChanged:(v)async{if(v==null)return;final prefs=await SharedPreferences.getInstance();await prefs.setInt('refresh-seconds',v);_syncTimer?.cancel();if(mounted)setState(()=>refreshSeconds=v);_syncTimer=Timer.periodic(Duration(seconds:v),(_)=>_syncFromBatuice());})),
+      SwitchListTile(secondary:const Icon(Icons.density_small_rounded),title:const Text('Tampilan ringkas'),subtitle:const Text('Kurangi kepadatan visual'),value:compactMode,onChanged:(v)async{final prefs=await SharedPreferences.getInstance();await prefs.setBool('compact-mode',v);if(mounted)setState(()=>compactMode=v);}),
+      ListTile(leading:const Icon(Icons.format_list_numbered_rounded),title:const Text('Jumlah kandidat'),subtitle:Text(candidateCount.toString()+' kandidat'),trailing:DropdownButton<int>(value:candidateCount,items:const [3,4,5].map((v)=>DropdownMenuItem(value:v,child:Text(v.toString()))).toList(),onChanged:(v){if(v!=null)_setCandidateCount(v);})),
+    ])),
+    const SizedBox(height:14),_sectionHeading('Backup & ekspor','Simpan atau pindahkan data riwayat',Icons.backup_rounded),
+    Card(child:Column(children:[
+      ListTile(leading:const Icon(Icons.ios_share_rounded),title:const Text('Ekspor backup JSON'),subtitle:const Text('Riwayat aktif dan seluruh arsip'),onTap:_exportBackup),
+      ListTile(leading:const Icon(Icons.table_view_rounded),title:const Text('Ekspor riwayat CSV'),subtitle:const Text('Untuk Excel atau spreadsheet'),onTap:_exportCsv),
+      ListTile(leading:const Icon(Icons.restore_rounded),title:const Text('Pulihkan backup JSON'),subtitle:const Text('Impor file backup Mentor Litmatch'),onTap:_restoreBackup),
+    ])),
+    const Padding(padding:EdgeInsets.all(12),child:Text('Simpan salinan backup di tempat aman.',style:TextStyle(fontSize:10,color:Colors.white54))),
+  ]);
+
+  Future<void> _shareTextFile(String name,String contents,String mime) async {
+    final file=File(Directory.systemTemp.path+'/'+name);
+    await file.writeAsString(contents,flush:true);
+    await Share.shareXFiles([XFile(file.path,mimeType:mime)],text:'Mentor Litmatch • '+name);
+  }
+
+  Future<void> _exportBackup() async {
+    final payload={'format':'mentor-litmatch-backup-v1','exported_at':DateTime.now().toIso8601String(),
+      'history':history.map((e)=>e.toJson()).toList(),
+      'archives':archives.map((k,v)=>MapEntry(k,v.map((e)=>e.toJson()).toList()))};
+    await _shareTextFile('mentor_litmatch_backup.json',const JsonEncoder.withIndent('  ').convert(payload),'application/json');
+  }
+
+  Future<void> _exportCsv() async {
+    final all=[...history,...archives.values.expand((v)=>v)];
+    final rows=['date,round,symbol_id,symbol_name,time_local'];
+    for(final e in all){
+      final date=DateTime.fromMillisecondsSinceEpoch(e.time).toLocal();
+      final name=item(e.id).name.replaceAll('"','""');
+      rows.add(_dateKey(date)+','+(e.round?.toString()??'')+','+e.id+',"'+name+'","'+date.toIso8601String()+'"');
+    }
+    await _shareTextFile('mentor_litmatch_history.csv',rows.join('\n'),'text/csv');
+  }
+
+  Future<void> _restoreBackup() async {
+    final picked=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json'],withData:true);
+    if(picked==null||picked.files.single.bytes==null)return;
+    try {
+      final decoded=jsonDecode(utf8.decode(picked.files.single.bytes!));
+      if(decoded is! Map||decoded['format']!='mentor-litmatch-backup-v1'||decoded['history'] is! List||decoded['archives'] is! Map)throw const FormatException('Format backup tidak dikenal');
+      final restoredHistory=(decoded['history'] as List).map(ResultEntry.fromJson).whereType<ResultEntry>().where((e)=>e.source=='batuice'&&e.round!=null).toList();
+      final restoredArchives=<String,List<ResultEntry>>{};
+      for(final entry in (decoded['archives'] as Map).entries){
+        if(entry.value is List)restoredArchives[entry.key.toString()]=(entry.value as List).map(ResultEntry.fromJson).whereType<ResultEntry>().toList();
+      }
+      final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Pulihkan backup?'),content:const Text('Data aktif dan arsip saat ini akan diganti oleh isi backup.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Pulihkan'))]));
+      if(ok!=true)return;
+      setState((){history=restoredHistory;archives=restoredArchives;});
+      await _saveAll();
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Backup berhasil dipulihkan.')));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Backup tidak valid: '+e.toString())));}
   }
 
   Widget _historyTile(ResultEntry e)=>Card(margin:const EdgeInsets.only(bottom:6),child:ListTile(dense:true,
