@@ -40,7 +40,7 @@ class ResultEntry {
   }
 }
 class LitmatchApp extends StatelessWidget { const LitmatchApp({super.key});
-  @override Widget build(BuildContext context)=>MaterialApp(title:'Litmatch Algoritma',debugShowCheckedModeBanner:false,theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xff8665ff),brightness:Brightness.dark),useMaterial3:true,scaffoldBackgroundColor:const Color(0xff100d2b)),home:const Dashboard());
+  @override Widget build(BuildContext context)=>MaterialApp(title:'Mentor Litmatch',debugShowCheckedModeBanner:false,theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xff8665ff),brightness:Brightness.dark),useMaterial3:true,scaffoldBackgroundColor:const Color(0xff100d2b)),home:const Dashboard());
 }
 class Dashboard extends StatefulWidget { const Dashboard({super.key}); @override State<Dashboard> createState()=>_DashboardState(); }
 class _DashboardState extends State<Dashboard> {
