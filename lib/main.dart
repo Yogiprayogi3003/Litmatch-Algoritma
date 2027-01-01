@@ -659,7 +659,7 @@ class _DashboardState extends State<Dashboard> {
           Expanded(child: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(itemData.name,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700)),
             const SizedBox(height:5), ClipRRect(borderRadius:BorderRadius.circular(8),child:LinearProgressIndicator(value:score,minHeight:4)),
-            const SizedBox(height:4), Text('Frekuensi ${((e.value['frequency'] as double)*100).toStringAsFixed(0)}%  •  Transisi ${((e.value['transition'] as double)*100).toStringAsFixed(0)}%  •  Konsistensi ${((e.value['stability'] as double)*100).toStringAsFixed(0)}%', style: const TextStyle(fontSize:9,color:Colors.white54)),
+            const SizedBox(height:4), Text('Frekuensi ${((e.value["frequency"] as double)*100).toStringAsFixed(0)}%  •  Transisi ${((e.value["transition"] as double)*100).toStringAsFixed(0)}%  •  Konsistensi ${((e.value["stability"] as double)*100).toStringAsFixed(0)}%', style: const TextStyle(fontSize:9,color:Colors.white54)),
           ])),
           const SizedBox(width:8), Text((score*100).toStringAsFixed(1),style:const TextStyle(color:Color(0xffffd36a),fontWeight:FontWeight.bold)),
         ]));
