@@ -78,6 +78,7 @@ class _DashboardState extends State<Dashboard> {
   static const storageKey='litmatch-algoritma-v1';
   static const archiveStorageKey='litmatch-algoritma-archives-v1';
   static const activeDateStorageKey='litmatch-active-date-v1';
+  static const predictionStorageKey='litmatch-predictions-v1';
   static const MethodChannel _floatingChannel = MethodChannel('id.yogidev.litmatch_algoritma/floating_bubble');
 
   Future<void> _enableFloatingBubble() async {
@@ -118,6 +119,7 @@ class _DashboardState extends State<Dashboard> {
   Timer? _dayTimer;
   List<ResultEntry> history = [];
   Map<String, List<ResultEntry>> archives = {};
+  List<Map<String, dynamic>> predictions = [];
   String activeDateKey = '';
   final Map<String, String> _apiIcons = {};
   bool loading = true;
@@ -172,6 +174,13 @@ class _DashboardState extends State<Dashboard> {
             key.toString(),
             value is List ? value.map(ResultEntry.fromJson).whereType<ResultEntry>().toList() : <ResultEntry>[],
           ));
+        }
+      }
+      final predictionRaw = p.getString(predictionStorageKey);
+      if (predictionRaw != null) {
+        final decodedPredictions = jsonDecode(predictionRaw);
+        if (decodedPredictions is List) {
+          predictions = decodedPredictions.whereType<Map>().map((v) => Map<String, dynamic>.from(v)).toList();
         }
       }
       final raw = p.getString(storageKey);
@@ -250,6 +259,20 @@ class _DashboardState extends State<Dashboard> {
       }
       await _checkDayRollover();
       final archiveChanged = await _archiveByApiDay(incoming);
+      final todayKey = _dateKey(DateTime.now());
+      var predictionChanged = false;
+      for (final entry in incoming) {
+        final day = _dateKey(DateTime.fromMillisecondsSinceEpoch(entry.time).toLocal());
+        if (day != todayKey) continue;
+        for (final prediction in predictions) {
+          if (prediction['date'] == day && prediction['round'] == entry.round && prediction['actual'] == null) {
+            final selected = (prediction['candidates'] as List? ?? const []).map((v) => v.toString()).toSet();
+            prediction['actual'] = entry.id;
+            prediction['hit'] = selected.contains(entry.id);
+            predictionChanged = true;
+          }
+        }
+      }
       final today = _dateKey(DateTime.now());
       final todayIncoming = incoming.where((e) =>
         _dateKey(DateTime.fromMillisecondsSinceEpoch(e.time).toLocal()) == today).toList();
@@ -260,7 +283,20 @@ class _DashboardState extends State<Dashboard> {
         history.addAll(fresh);
         history.sort((a, b) => (a.round ?? 0).compareTo(b.round ?? 0));
       }
-      if (fresh.isNotEmpty || archiveChanged) await _saveAll();
+      if (history.isNotEmpty) {
+        final latestRound = history.map((e) => e.round ?? 0).fold<int>(0, (a, b) => a > b ? a : b);
+        final hasPending = predictions.any((p) => p['date'] == todayKey && p['round'] == latestRound + 1 && p['actual'] == null);
+        if (!hasPending) {
+          final ranked = candidates;
+          if (ranked.isNotEmpty) {
+            predictions.add({'date': todayKey, 'round': latestRound + 1,
+              'candidates': ranked.map((v) => (v['item'] as SymbolItem).id).toList(),
+              'createdAt': DateTime.now().millisecondsSinceEpoch, 'actual': null, 'hit': null});
+            predictionChanged = true;
+          }
+        }
+      }
+      if (fresh.isNotEmpty || archiveChanged || predictionChanged) await _saveAll();
       failedSyncs = 0;
       lastLatency = DateTime.now().difference(started);
       if (!mounted) return;
@@ -347,6 +383,7 @@ class _DashboardState extends State<Dashboard> {
       archives.map((day, entries) => MapEntry(day, entries.map((e) => e.toJson()).toList())),
     ));
     await prefs.setString(activeDateStorageKey, activeDateKey);
+    await prefs.setString(predictionStorageKey, jsonEncode(predictions));
   }
 
   Future<void> save() => _saveAll();
@@ -386,6 +423,9 @@ class _DashboardState extends State<Dashboard> {
     }
     return changed;
   }
+  List<Map<String, dynamic>> get evaluatedPredictions => predictions.where((p) => p['actual'] != null && p['hit'] is bool).toList();
+  int get predictionHits => evaluatedPredictions.where((p) => p['hit'] == true).length;
+  double get predictionAccuracy => evaluatedPredictions.isEmpty ? 0 : predictionHits / evaluatedPredictions.length;
   Map<String,int> get counts {final c={for(final s in symbols)s.id:0};for(final h in history){c[h.id]=(c[h.id]??0)+1;}return c;}
   List<Map<String,dynamic>> get candidates {
     if (history.isEmpty) return [];
@@ -585,8 +625,26 @@ class _DashboardState extends State<Dashboard> {
         const SizedBox(width:8),Text((c[s.id]??0).toString(),style:const TextStyle(fontWeight:FontWeight.w800)),
       ]))),
       const SizedBox(height:8),Text('Total ronde: '+history.length.toString()+' • Arsip: '+archives.length.toString()+' hari',style:const TextStyle(color:Colors.white60,fontSize:11)),
-      const Text('Grafik menunjukkan frekuensi historis, bukan peluang prediksi.',style:TextStyle(color:Colors.white54,fontSize:10)),
+      const SizedBox(height:14), _predictionPerformanceCard(),
+      const Text('Grafik menunjukkan frekuensi historis, bukan peluang prediksi. Hasil sebelumnya tidak menjamin hasil berikutnya.',style:TextStyle(color:Colors.white54,fontSize:10)),
     ]);
+  }
+
+  Widget _predictionPerformanceCard() {
+    final checked = evaluatedPredictions;
+    final pending = predictions.where((p) => p['actual'] == null).toList();
+    final recent = [...checked]..sort((a, b) => (b['round'] as int).compareTo(a['round'] as int));
+    return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [const Icon(Icons.track_changes_rounded, color: Color(0xff65e5f0)), const SizedBox(width: 8), const Expanded(child: Text('Evaluasi prediksi aktual', style: TextStyle(fontWeight: FontWeight.w900))), Text('${(predictionAccuracy * 100).toStringAsFixed(1)}%', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xffffd36a)))]),
+      const SizedBox(height: 8),
+      Text('${predictionHits} tepat dari ${checked.length} ronde yang sudah dievaluasi • ${pending.length} prediksi menunggu hasil', style: const TextStyle(fontSize: 11, color: Colors.white70)),
+      const SizedBox(height: 9),
+      ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: checked.isEmpty ? 0 : predictionAccuracy, minHeight: 7, backgroundColor: Colors.white12, valueColor: const AlwaysStoppedAnimation(Color(0xff65e5f0)))),
+      const SizedBox(height: 10),
+      if (recent.isEmpty) const Text('Belum ada prediksi yang bisa dievaluasi. Data evaluasi mulai terkumpul setelah ronde berikutnya.', style: TextStyle(fontSize: 11, color: Colors.white54))
+      else ...recent.take(5).map((p) { final actual = item(p['actual'] as String); final ids = (p['candidates'] as List? ?? const []).map((v) => v.toString()).toList(); return Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [Icon(p['hit'] == true ? Icons.check_circle : Icons.cancel, size: 16, color: p['hit'] == true ? const Color(0xff65e5f0) : Colors.orangeAccent), const SizedBox(width: 7), Expanded(child: Text('Ronde #${p['round']} • ${ids.map((id) => item(id).emoji).join(' ')}', style: const TextStyle(fontSize: 11))), Text('Aktual ${actual.emoji}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700))])); }),
+      const SizedBox(height: 8), const Text('Evaluasi ini mencatat apakah hasil aktual masuk dalam daftar kandidat. Bukan ukuran peluang menang atau jaminan prediksi.', style: TextStyle(fontSize: 10, color: Colors.white54)),
+    ])));
   }
 
   Widget _historyPage() {
