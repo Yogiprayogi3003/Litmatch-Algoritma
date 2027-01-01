@@ -241,30 +241,51 @@ class _DashboardState extends State<Dashboard> {
   Widget _syncCard() {
     final failed = syncStatus.startsWith('Gagal');
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 350),
-      padding: const EdgeInsets.all(15),
+      duration: const Duration(milliseconds: 250),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: const Color(0xff21183f),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: failed ? Colors.orangeAccent.withOpacity(.45) : const Color(0xff7654d8).withOpacity(.45)),
-        boxShadow: [BoxShadow(color: const Color(0xff7c4dff).withOpacity(.10), blurRadius: 18, offset: const Offset(0, 7))],
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: failed ? Colors.orangeAccent.withOpacity(.45) : const Color(0xff7654d8).withOpacity(.4)),
       ),
-      child: Row(children: [
-        AnimatedRotation(
-          turns: syncing ? 1 : 0,
-          duration: const Duration(milliseconds: 900),
-          child: Container(width: 42, height: 42,
-            decoration: BoxDecoration(color: const Color(0xff65e5f0).withOpacity(.13), borderRadius: BorderRadius.circular(14)),
-            child: Icon(failed ? Icons.cloud_off_rounded : Icons.cloud_done_rounded, color: failed ? Colors.orangeAccent : const Color(0xff65e5f0))),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            child: Icon(failed ? Icons.cloud_off_rounded : Icons.cloud_done_rounded,
+              key: ValueKey(failed), color: failed ? Colors.orangeAccent : const Color(0xff65e5f0), size: 26),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('SINKRONISASI BATUICE', style: TextStyle(fontSize: 11, letterSpacing: 1, fontWeight: FontWeight.w800, color: Colors.white70)),
+            const SizedBox(height: 3),
+            AnimatedSwitcher(duration: const Duration(milliseconds: 180),
+              child: Text(syncStatus, key: ValueKey(syncStatus), maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: Colors.white))),
+            if (lastSync != null) Text('Update: ${lastSync!.toLocal().toString().substring(11, 19)}',
+              style: const TextStyle(fontSize: 10, color: Colors.white54)),
+          ])),
+          IconButton(
+            tooltip: syncing ? 'Sedang memperbarui' : 'Refresh sekarang',
+            onPressed: syncing ? null : _syncFromBatuice,
+            icon: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              child: syncing
+                ? const SizedBox(key: ValueKey('busy'), width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2.2))
+                : const Icon(Icons.refresh_rounded, key: ValueKey('refresh')),
+            ),
+          ),
+        ]),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          child: syncing
+            ? const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: LinearProgressIndicator(minHeight: 3, backgroundColor: Colors.white12,
+                  valueColor: AlwaysStoppedAnimation(Color(0xffc18aff))),
+              )
+            : const SizedBox(height: 3),
         ),
-        const SizedBox(width: 12),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('KONEKSI BATUICE', style: TextStyle(fontSize: 11, letterSpacing: 1.1, fontWeight: FontWeight.w800, color: Colors.white70)),
-          const SizedBox(height: 3),
-          AnimatedSwitcher(duration: const Duration(milliseconds: 250), child: Text(syncStatus, key: ValueKey(syncStatus), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.white))),
-          if (lastSync != null) Text('Update: ${lastSync!.toLocal().toString().substring(11, 19)}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
-        ])),
-        IconButton.filledTonal(tooltip: 'Sinkronkan sekarang', onPressed: syncing ? null : _syncFromBatuice, icon: const Icon(Icons.refresh_rounded)),
       ]),
     );
   }
@@ -410,7 +431,7 @@ class _DashboardState extends State<Dashboard> {
       ),
     );
   }
-  @override Widget build(BuildContext context){final c=counts,p=candidates;return Scaffold(floatingActionButton:FloatingActionButton.extended(onPressed:_showFloatingMenu,icon:const Icon(Icons.menu_open),label:const Text('Menu')),appBar:AppBar(title:const Text('✨ Mentor Litmatch',style:TextStyle(fontWeight:FontWeight.w800,letterSpacing:.2)),actions:[IconButton(tooltip:'Aktifkan floating bubble',onPressed:_enableFloatingBubble,icon:const Icon(Icons.bubble_chart)),IconButton(tooltip:'Hentikan floating bubble',onPressed:_disableFloatingBubble,icon:const Icon(Icons.stop_circle_outlined))]),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
+  @override Widget build(BuildContext context){final c=counts,p=candidates;return Scaffold(floatingActionButton:FloatingActionButton.extended(onPressed:_showFloatingMenu,icon:const Icon(Icons.menu_open),label:const Text('Menu')),appBar:AppBar(title:const Text('✨ Mentor Litmatch',style:TextStyle(fontWeight:FontWeight.w800,letterSpacing:.2)),actions:[IconButton(tooltip:'Aktifkan floating bubble',onPressed:_enableFloatingBubble,icon:const Icon(Icons.bubble_chart)),IconButton(tooltip:'Hentikan floating bubble',onPressed:_disableFloatingBubble,icon:const Icon(Icons.stop_circle_outlined))]),body:loading?Center(child:Column(mainAxisSize:MainAxisSize.min,children:[const CircularProgressIndicator(strokeWidth:3,color:Color(0xffc18aff)),const SizedBox(height:18),const Text('Menyiapkan Mentor Litmatch…',style:TextStyle(color:Colors.white70)),const SizedBox(height:12),const SizedBox(width:180,child:LinearProgressIndicator(minHeight:3))])):RefreshIndicator(color:const Color(0xffc18aff),backgroundColor:const Color(0xff21183f), onRefresh:_syncFromBatuice, child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(16),children:[
     Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Hasil terbaru dari Batuice',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:12),if(latestResult==null)const Text('Menunggu hasil ronde dari API…') else Row(children:[Text(iconFor(latestResult!.id),style:const TextStyle(fontSize:38)),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(item(latestResult!.id).name,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold)),Text('Ronde #${latestResult!.round ?? '—'}'),Text(DateTime.fromMillisecondsSinceEpoch(latestResult!.time).toLocal().toString())]))]),const SizedBox(height:12),Row(children:[_stat('Total ronde', '${history.length}'),_stat('Simbol muncul','${c.values.where((v)=>v>0).length}/8'),_stat('Ronde terakhir',latestResult?.round?.toString()??'—')])]))),
     _syncCard(),
     const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('🔮 $candidateCount kandidat berikutnya',style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:8),Row(children:[const Expanded(child:Text('Jumlah kandidat di aplikasi & bubble')),DropdownButton<int>(value:candidateCount,items:const [3,4,5].map((v)=>DropdownMenuItem(value:v,child:Text('$v kandidat'))).toList(),onChanged:(v){if(v!=null)_setCandidateCount(v);})]),const SizedBox(height:8),if(p.isEmpty)const Text('Menunggu data ronde dari API Batuice.') else ...p.asMap().entries.map((e)=>TweenAnimationBuilder<double>(key:ValueKey((e.value['item'] as SymbolItem).id),tween:Tween(begin:0,end:e.value['score'] as double),duration:Duration(milliseconds:500+e.key*120),curve:Curves.easeOutCubic,builder:(context,score,child)=>AnimatedContainer(duration:const Duration(milliseconds:300),margin:const EdgeInsets.only(bottom:7),padding:const EdgeInsets.symmetric(horizontal:8,vertical:5),decoration:BoxDecoration(color:const Color(0xff30204f),borderRadius:BorderRadius.circular(14)),child:ListTile(leading:CircleAvatar(backgroundColor:const Color(0xff7042b2),child:Text('${e.key+1}')),title:Text('${(e.value['item'] as SymbolItem).emoji}  ${(e.value['item'] as SymbolItem).name} • ${multipliers[(e.value['item'] as SymbolItem).id]}×'),subtitle:ClipRRect(borderRadius:BorderRadius.circular(10),child:LinearProgressIndicator(value:score,minHeight:5,backgroundColor:Colors.white12,valueColor:const AlwaysStoppedAnimation(Color(0xffc18aff)))),trailing:Text('${(score*100).toStringAsFixed(1)}',style:const TextStyle(fontWeight:FontWeight.bold,color:Color(0xffffd36a))))))),const Text('Skor urutan kandidat memakai recency 30%, transisi 30%, pola interval 25%, dan frekuensi 15%. Multiplier hadiah ditampilkan terpisah: 5×, 10×, 15×, 25×, atau 45×. Skor model bukan probabilitas terkalibrasi dan multiplier tidak membuat simbol lebih mungkin keluar.',style:TextStyle(fontSize:12,color:Colors.white60))]))),
@@ -467,6 +488,6 @@ class _DashboardState extends State<Dashboard> {
       ),
     ),
     const SizedBox(height:12),const Text('Hasil dan kandidat dimuat otomatis dari API Batuice. Sinkronisasi diperiksa setiap 5 detik.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white54,fontSize:11))
-  ]));}
+  ])));}
   Widget _stat(String label,String value)=>Expanded(child:Container(margin:const EdgeInsets.only(right:6),padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:const Color(0xff211b50),borderRadius:BorderRadius.circular(12)),child:Column(children:[Text(value,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold,color:Color(0xff65e5f0))),Text(label,style:const TextStyle(fontSize:11,color:Colors.white60))])));
 }
