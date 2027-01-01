@@ -59,8 +59,8 @@ class FloatingBubbleService : Service() {
     }
 
     private fun candidateSummary(): String {
-        val candidateCount = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
-            .getInt("flutter.candidate-count", 3).coerceIn(3, 5)
+        val candidateCount = (getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+            .all["flutter.candidate-count"] as? Number)?.toInt()?.coerceIn(3, 5) ?: 3
         val names = linkedMapOf(
             "princess" to "👸 Putri", "boxing" to "🥊 Sarung tinju",
             "balloons" to "🎈 Balon", "ring" to "🛟 Pelampung",
