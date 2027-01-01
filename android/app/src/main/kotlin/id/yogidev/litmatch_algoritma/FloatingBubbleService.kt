@@ -133,12 +133,17 @@ class FloatingBubbleService : Service() {
             y = dp(180)
         }
         val view = TextView(this).apply {
-            text = "🔮"
-            textSize = 27f
+            text = "ML"
+            textSize = 17f
             gravity = Gravity.CENTER
-            background = rounded(Color.rgb(119, 83, 224), dp(29).toFloat())
-            elevation = dp(8).toFloat()
-            contentDescription = "Buka floating Litmatch Algoritma"
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(190, 91, 255), Color.rgb(91, 53, 190))
+            ).apply { cornerRadius = dp(29).toFloat(); setStroke(dp(1), Color.argb(110, 235, 205, 255)) }
+            elevation = dp(7).toFloat()
+            contentDescription = "Buka Mentor Litmatch"
         }
         view.setOnTouchListener { _, event ->
             when (event.action) {
@@ -188,7 +193,7 @@ class FloatingBubbleService : Service() {
             elevation = dp(10).toFloat()
         }
         content.addView(TextView(this).apply {
-            text = "🔮 Litmatch Algoritma"
+            text = "✨ Mentor Litmatch"
             textSize = 14f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
@@ -196,8 +201,9 @@ class FloatingBubbleService : Service() {
         candidateText = TextView(this).apply {
             text = candidateSummary()
             textSize = 12f
-            setTextColor(Color.LTGRAY)
-            setPadding(0, dp(5), 0, dp(7))
+            setTextColor(Color.rgb(235, 226, 255))
+            setLineSpacing(dp(3).toFloat(), 1.0f)
+            setPadding(0, dp(9), 0, dp(10))
         }
         content.addView(candidateText)
         refreshHandler.removeCallbacks(refreshRunnable)
@@ -208,16 +214,21 @@ class FloatingBubbleService : Service() {
             setTextColor(Color.rgb(190, 235, 200))
             setPadding(0, dp(5), 0, dp(8))
         })
-        content.addView(actionButton("Buka aplikasi utama") {
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        actions.addView(actionButton("↻  Refresh") {
+            candidateText?.text = candidateSummary()
+        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(5) })
+        actions.addView(actionButton("Buka aplikasi") {
             val launch = packageManager.getLaunchIntentForPackage(packageName)
             if (launch != null) {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 startActivity(launch)
             }
             removePanel()
-        }, LinearLayout.LayoutParams(-1, dp(36)).apply {
-            topMargin = dp(3)
-        })
+        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(5) })
+        content.addView(actions, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(4) })
 
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
