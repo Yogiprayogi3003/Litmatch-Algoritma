@@ -40,7 +40,7 @@ class ResultEntry {
   }
 }
 class LitmatchApp extends StatelessWidget { const LitmatchApp({super.key});
-  @override Widget build(BuildContext context)=>MaterialApp(title:'Mentor Litmatch',debugShowCheckedModeBanner:false,theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xffa45bff),brightness:Brightness.dark),useMaterial3:true,scaffoldBackgroundColor:const Color(0xff10091f),appBarTheme:const AppBarTheme(backgroundColor:Color(0xff170d2d),foregroundColor:Colors.white,elevation:0),cardTheme:CardThemeData(color:const Color(0xff21183f),elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.all(Radius.circular(20)),side:BorderSide(color:Color(0x337c54c9)))),snackBarTheme:const SnackBarThemeData behavior:SnackBarBehavior.floating),home:const Dashboard());
+  @override Widget build(BuildContext context)=>MaterialApp(title:'Mentor Litmatch',debugShowCheckedModeBanner:false,theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xffa45bff),brightness:Brightness.dark),useMaterial3:true,scaffoldBackgroundColor:const Color(0xff10091f),appBarTheme:const AppBarTheme(backgroundColor:Color(0xff170d2d),foregroundColor:Colors.white,elevation:0),cardTheme:CardThemeData(color:const Color(0xff21183f),elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.all(Radius.circular(20)),side:BorderSide(color:Color(0x337c54c9)))),snackBarTheme:const SnackBarThemeData(behavior:SnackBarBehavior.floating)),home:const Dashboard());
 }
 class Dashboard extends StatefulWidget { const Dashboard({super.key}); @override State<Dashboard> createState()=>_DashboardState(); }
 class _DashboardState extends State<Dashboard> {
