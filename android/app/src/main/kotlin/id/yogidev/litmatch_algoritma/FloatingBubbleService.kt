@@ -67,6 +67,10 @@ class FloatingBubbleService : Service() {
             "bear" to "🧸 Boneka beruang", "camera" to "📸 Kamera",
             "crown" to "👑 Mahkota", "icecream" to "🍦 Es krim"
         )
+        val multipliers = mapOf(
+            "princess" to 15, "boxing" to 5, "balloons" to 5, "ring" to 5,
+            "bear" to 10, "camera" to 25, "crown" to 45, "icecream" to 5
+        )
         return try {
             val raw = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
                 .getString("flutter.litmatch-algoritma-v1", null) ?: return "Menunggu hasil ronde Batuice. Buka aplikasi untuk sinkronisasi."
@@ -110,7 +114,7 @@ class FloatingBubbleService : Service() {
                     0.15 * ((counts[id] ?: 0).toDouble() / maxCount)
                 Pair(id, score)
             }.sortedByDescending { it.second }.take(candidateCount).mapIndexed { index, item ->
-                "${index + 1}. ${names[item.first]} — skor ${"%.1f".format(item.second * 100)}"
+                "${index + 1}. ${names[item.first]} — ${multipliers[item.first]}× • skor ${"%.1f".format(item.second * 100)}"
             }.joinToString("\n")
         } catch (_: Exception) {
             "Tidak dapat membaca riwayat. Buka aplikasi utama untuk memeriksa data."
