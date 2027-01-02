@@ -170,6 +170,8 @@ class _DashboardState extends State<Dashboard> {
   String activeDateKey = '';
   final Map<String, String> _apiIcons = {};
   bool loading = true;
+  bool startupOnline = false;
+  bool startupChecking = true;
   bool pageLoading = false;
   bool pageRefreshLoading = false;
   Timer? _pageLoadingTimer;
@@ -256,7 +258,13 @@ class _DashboardState extends State<Dashboard> {
     _dayTimer = Timer.periodic(const Duration(minutes: 1), (_) => _checkDayRollover());
     if (mounted) setState(() => loading = false);
     if (!mounted) return;
-    _syncFromBatuice();
+    // Aplikasi baru dibuka setelah API Batuice berhasil dijangkau.
+    await _syncFromBatuice();
+    if (!mounted) return;
+    setState(() {
+      startupOnline = !syncStatus.startsWith('Gagal');
+      startupChecking = false;
+    });
     _syncTimer = Timer.periodic(Duration(seconds: refreshSeconds), (_) => _syncFromBatuice());
   }
 
@@ -652,6 +660,95 @@ class _DashboardState extends State<Dashboard> {
       ),
     );
   }
+  Future<void> _retryStartupConnection() async {
+    if (startupChecking || !mounted) return;
+    setState(() => startupChecking = true);
+    await _syncFromBatuice();
+    if (!mounted) return;
+    setState(() {
+      startupOnline = !syncStatus.startsWith('Gagal');
+      startupChecking = false;
+    });
+  }
+
+  Widget _startupSplash() => Scaffold(
+    backgroundColor: const Color(0xff10051f),
+    body: Container(
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [Color(0xff35105f), Color(0xff120824), Color(0xff080d24)],
+        ),
+      ),
+      child: SafeArea(child: Center(child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Container(
+            width: 174, height: 174,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: const RadialGradient(colors: [Color(0xffa94dff), Color(0xff42117c), Color(0xff1b0a35)]),
+              border: Border.all(color: const Color(0xffd79aff), width: 3),
+              boxShadow: const [BoxShadow(color: Color(0x997d27ff), blurRadius: 38, spreadRadius: 5)],
+            ),
+            child: const Center(child: Stack(alignment: Alignment.center, children: [
+              Icon(Icons.auto_awesome_rounded, size: 112, color: Color(0xffffd36a)),
+              Positioned(bottom: 25, child: Icon(Icons.chat_bubble_rounded, size: 52, color: Colors.white)),
+              Positioned(top: 12, child: Icon(Icons.workspace_premium_rounded, size: 39, color: Color(0xffffdf75))),
+            ])),
+          ),
+          const SizedBox(height: 27),
+          const Text('MENTOR LITMATCH', textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, letterSpacing: 1.2, color: Colors.white)),
+          const SizedBox(height: 8),
+          const Text('ALGORITMA • ANALISIS BATUICE', textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 11, letterSpacing: 2, color: Color(0xffe3c6ff), fontWeight: FontWeight.w700)),
+          const SizedBox(height: 30),
+          Container(
+            width: double.infinity, padding: const EdgeInsets.all(17),
+            decoration: BoxDecoration(color: const Color(0xaa24113e), borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0x667e4bb4))),
+            child: Column(children: [
+              Icon(startupOnline ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded,
+                color: const Color(0xff69e7f0), size: 30),
+              const SizedBox(height: 10),
+              Text(startupChecking ? 'Menghubungkan ke Batuice…'
+                : startupOnline ? 'Koneksi berhasil • Memulai aplikasi'
+                : 'Koneksi internet / API Batuice tidak tersedia',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14)),
+              const SizedBox(height: 7),
+              Text(startupChecking
+                ? 'Mohon tunggu, data live sedang diperiksa.'
+                : startupOnline ? 'Data live siap digunakan.'
+                : 'Mentor Litmatch memerlukan koneksi internet untuk memuat data live.',
+                textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60, fontSize: 11)),
+              if (startupChecking) ...[
+                const SizedBox(height: 17),
+                const LinearProgressIndicator(minHeight: 4,
+                  backgroundColor: Colors.white12,
+                  valueColor: AlwaysStoppedAnimation(Color(0xffd18aff))),
+              ],
+              if (!startupChecking && !startupOnline) ...[
+                const SizedBox(height: 16),
+                SizedBox(width: double.infinity, child: FilledButton.icon(
+                  onPressed: _retryStartupConnection,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Coba sambungkan kembali'),
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xff8d43d8), foregroundColor: Colors.white),
+                )),
+              ],
+            ]),
+          ),
+          const SizedBox(height: 24),
+          const Text('LIVE DATA • SMART ANALYTICS • REAL-TIME SYNC',
+            textAlign: TextAlign.center, style: TextStyle(fontSize: 9, letterSpacing: 1.1, color: Colors.white38)),
+        ]),
+      ))),
+    ),
+  );
+
   Future<void> _refreshWithShimmer() async {
     if (pageRefreshLoading || syncing || !mounted) return;
     setState(() => pageRefreshLoading = true);
@@ -691,7 +788,9 @@ class _DashboardState extends State<Dashboard> {
       body: loading
         ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
             CircularProgressIndicator(color: Color(0xffc18aff)), SizedBox(height: 14), Text('Menyiapkan Mentor Litmatch…')]))
-        : AnimatedSwitcher(
+        : !startupOnline
+            ? _startupSplash()
+            : AnimatedSwitcher(
             duration: const Duration(milliseconds: 260),
             child: pageLoading
                 ? const _PageLoadingSkeleton(key: ValueKey('page-skeleton'))
