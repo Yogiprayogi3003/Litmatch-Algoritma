@@ -664,11 +664,16 @@ class _DashboardState extends State<Dashboard> {
   }
 
   void _selectPage(int index) {
-    if (index == selectedTab || pageLoading) return;
+    if (index == selectedTab || loading) return;
     _pageLoadingTimer?.cancel();
-    setState(() { selectedTab = index; pageLoading = true; });
-    _pageLoadingTimer = Timer(const Duration(milliseconds: 480), () {
-      if (mounted) setState(() => pageLoading = false);
+    // Keep the shimmer visible for a perceptible transition on every tab change.
+    setState(() {
+      selectedTab = index;
+      pageLoading = true;
+    });
+    _pageLoadingTimer = Timer(const Duration(milliseconds: 650), () {
+      if (!mounted) return;
+      setState(() => pageLoading = false);
     });
   }
 
@@ -687,7 +692,7 @@ class _DashboardState extends State<Dashboard> {
         ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
             CircularProgressIndicator(color: Color(0xffc18aff)), SizedBox(height: 14), Text('Menyiapkan Mentor Litmatch…')]))
         : AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
+            duration: const Duration(milliseconds: 260),
             child: pageLoading
                 ? const _PageLoadingSkeleton(key: ValueKey('page-skeleton'))
                 : KeyedSubtree(key: ValueKey('page-$selectedTab'), child: pages[selectedTab]),
