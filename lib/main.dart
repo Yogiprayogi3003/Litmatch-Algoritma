@@ -747,8 +747,8 @@ class _DashboardState extends State<Dashboard> {
           _stat('RONDE TERAKHIR', latestResult?.round?.toString() ?? '—'),
         ]),
       ])),
-    const SizedBox(height: 13), _syncCard(),
-    const SizedBox(height: 10), _connectionMonitor(),
+    // Status sinkronisasi dan monitor API tetap tersedia untuk diagnostik,
+    // tetapi disembunyikan dari dashboard agar area utama lebih ringkas.
     const SizedBox(height: 17), _sectionHeading('Kandidat analisis', 'Peringkat multi-periode • indeks, bukan probabilitas', Icons.auto_awesome_rounded),
     _candidatePanel(p),
     const SizedBox(height: 16), _sectionHeading('Frekuensi simbol', 'Rekap kemunculan hari ini', Icons.bar_chart_rounded),
