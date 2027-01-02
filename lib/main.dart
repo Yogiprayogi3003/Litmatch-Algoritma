@@ -72,7 +72,7 @@ class _FrequencyChartPainter extends CustomPainter {
 }
 
 class _PageLoadingSkeleton extends StatefulWidget {
-  const _PageLoadingSkeleton();
+  const _PageLoadingSkeleton({super.key});
   @override
   State<_PageLoadingSkeleton> createState() => _PageLoadingSkeletonState();
 }
