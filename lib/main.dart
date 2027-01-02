@@ -160,7 +160,7 @@ class _DashboardState extends State<Dashboard> {
   }
 
 
-  static const String _apiUrl = 'https://yogidev.web.id/batuice-api/v1/results?limit=1000';
+  static const String _apiUrl = 'https://api.yogidev.web.id/batuice-api/v1/results?limit=1000';
   final HttpClient _httpClient = HttpClient()..connectionTimeout = const Duration(seconds: 12);
   Timer? _syncTimer;
   Timer? _dayTimer;
