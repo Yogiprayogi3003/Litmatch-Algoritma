@@ -474,7 +474,9 @@ class _DashboardState extends State<Dashboard> {
     }
     return changed;
   }
-  List<Map<String, dynamic>> get evaluatedPredictions => predictions.where((p) => p['actual'] != null && p['hit'] is bool).toList();
+  // Evaluasi hanya menampilkan prediksi pada tanggal aktif agar statistik hari lama tidak terbawa.
+  List<Map<String, dynamic>> get todayPredictions => predictions.where((p) => p['date'] == activeDateKey).toList();
+  List<Map<String, dynamic>> get evaluatedPredictions => todayPredictions.where((p) => p['actual'] != null && p['hit'] is bool).toList();
   int get predictionHits => evaluatedPredictions.where((p) => p['hit'] == true).length;
   double get predictionAccuracy => evaluatedPredictions.isEmpty ? 0 : predictionHits / evaluatedPredictions.length;
   Map<String,int> get counts {final c={for(final s in symbols)s.id:0};for(final h in history){c[h.id]=(c[h.id]??0)+1;}return c;}
@@ -833,7 +835,7 @@ class _DashboardState extends State<Dashboard> {
 
   Widget _predictionPerformanceCard() {
     final checked = evaluatedPredictions;
-    final pending = predictions.where((p) => p['actual'] == null).toList();
+    final pending = todayPredictions.where((p) => p['actual'] == null).toList();
     final recent = [...checked]..sort((a, b) => (b['round'] as int).compareTo(a['round'] as int));
     return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [const Icon(Icons.track_changes_rounded, color: Color(0xff65e5f0)), const SizedBox(width: 8), const Expanded(child: Text('Evaluasi prediksi aktual', style: TextStyle(fontWeight: FontWeight.w900))), Text('${(predictionAccuracy * 100).toStringAsFixed(1)}%', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xffffd36a)))]),
