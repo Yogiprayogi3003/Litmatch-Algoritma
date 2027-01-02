@@ -258,11 +258,24 @@ class _DashboardState extends State<Dashboard> {
     _dayTimer = Timer.periodic(const Duration(minutes: 1), (_) => _checkDayRollover());
     if (mounted) setState(() => loading = false);
     if (!mounted) return;
-    // Aplikasi baru dibuka setelah API Batuice berhasil dijangkau.
+    // Tahan splash selama proses koneksi, sinkronisasi, dan penyimpanan awal.
+    // Durasi minimum memberi waktu agar data live selesai diproses sebelum dashboard dibuka.
+    final startupStarted = DateTime.now();
     await _syncFromBatuice();
     if (!mounted) return;
+    final startupSucceeded = !syncStatus.startsWith('Gagal');
+    if (startupSucceeded) {
+      // Pastikan riwayat, arsip, dan evaluasi prediksi tersimpan sebelum masuk dashboard.
+      await _saveAll();
+      final elapsed = DateTime.now().difference(startupStarted);
+      const minimumSplash = Duration(seconds: 3);
+      if (elapsed < minimumSplash) {
+        await Future.delayed(minimumSplash - elapsed);
+      }
+    }
+    if (!mounted) return;
     setState(() {
-      startupOnline = !syncStatus.startsWith('Gagal');
+      startupOnline = startupSucceeded;
       startupChecking = false;
     });
     _syncTimer = Timer.periodic(Duration(seconds: refreshSeconds), (_) => _syncFromBatuice());
@@ -663,10 +676,21 @@ class _DashboardState extends State<Dashboard> {
   Future<void> _retryStartupConnection() async {
     if (startupChecking || !mounted) return;
     setState(() => startupChecking = true);
+    final started = DateTime.now();
     await _syncFromBatuice();
     if (!mounted) return;
+    final succeeded = !syncStatus.startsWith('Gagal');
+    if (succeeded) {
+      await _saveAll();
+      final elapsed = DateTime.now().difference(started);
+      const minimumSplash = Duration(seconds: 3);
+      if (elapsed < minimumSplash) {
+        await Future.delayed(minimumSplash - elapsed);
+      }
+    }
+    if (!mounted) return;
     setState(() {
-      startupOnline = !syncStatus.startsWith('Gagal');
+      startupOnline = succeeded;
       startupChecking = false;
     });
   }
@@ -720,7 +744,7 @@ class _DashboardState extends State<Dashboard> {
                 style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14)),
               const SizedBox(height: 7),
               Text(startupChecking
-                ? 'Mohon tunggu, data live sedang diperiksa.'
+                ? 'Memeriksa koneksi, mengambil data live, lalu menyimpan riwayat dan arsip.'
                 : startupOnline ? 'Data live siap digunakan.'
                 : 'Mentor Litmatch memerlukan koneksi internet untuk memuat data live.',
                 textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60, fontSize: 11)),
