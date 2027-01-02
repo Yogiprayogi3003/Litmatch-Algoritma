@@ -474,9 +474,21 @@ class _DashboardState extends State<Dashboard> {
     }
     return changed;
   }
-  // Evaluasi hanya menampilkan prediksi pada tanggal aktif agar statistik hari lama tidak terbawa.
-  List<Map<String, dynamic>> get todayPredictions => predictions.where((p) => p['date'] == activeDateKey).toList();
-  List<Map<String, dynamic>> get evaluatedPredictions => todayPredictions.where((p) => p['actual'] != null && p['hit'] is bool).toList();
+  // Batasi evaluasi ke ronde yang benar-benar ada pada riwayat live hari aktif.
+  // Ini juga menyaring prediksi lama yang keliru tersimpan dengan tanggal hari ini.
+  Set<int> get _liveRoundNumbers => history
+      .where((entry) => _dateKey(DateTime.fromMillisecondsSinceEpoch(entry.time).toLocal()) == activeDateKey)
+      .map((entry) => entry.round)
+      .whereType<int>()
+      .toSet();
+  int get _latestLiveRound => _liveRoundNumbers.fold<int>(0, (a, b) => a > b ? a : b);
+  List<Map<String, dynamic>> get todayPredictions => predictions.where((p) {
+    if (p['date'] != activeDateKey || p['round'] is! int) return false;
+    final round = p['round'] as int;
+    return _liveRoundNumbers.contains(round) || round == _latestLiveRound + 1;
+  }).toList();
+  List<Map<String, dynamic>> get evaluatedPredictions => todayPredictions.where((p) =>
+      p['actual'] != null && p['hit'] is bool && _liveRoundNumbers.contains(p['round'])).toList();
   int get predictionHits => evaluatedPredictions.where((p) => p['hit'] == true).length;
   double get predictionAccuracy => evaluatedPredictions.isEmpty ? 0 : predictionHits / evaluatedPredictions.length;
   Map<String,int> get counts {final c={for(final s in symbols)s.id:0};for(final h in history){c[h.id]=(c[h.id]??0)+1;}return c;}
