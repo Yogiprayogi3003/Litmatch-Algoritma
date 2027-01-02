@@ -71,6 +71,52 @@ class _FrequencyChartPainter extends CustomPainter {
   bool shouldRepaint(covariant _FrequencyChartPainter oldDelegate)=>oldDelegate.values.toString()!=values.toString();
 }
 
+class _PageLoadingSkeleton extends StatefulWidget {
+  const _PageLoadingSkeleton();
+  @override
+  State<_PageLoadingSkeleton> createState() => _PageLoadingSkeletonState();
+}
+class _PageLoadingSkeletonState extends State<_PageLoadingSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this, duration: const Duration(milliseconds: 1100),
+  )..repeat();
+  @override
+  void dispose() { _controller.dispose(); super.dispose(); }
+  Widget _block(double height, {double? width}) => Container(
+    height: height, width: width,
+    decoration: BoxDecoration(color: Colors.white.withOpacity(.10),
+      borderRadius: BorderRadius.circular(13)),
+  );
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _controller,
+    builder: (context, child) => ShaderMask(
+      blendMode: BlendMode.srcATop,
+      shaderCallback: (bounds) => LinearGradient(
+        begin: Alignment(-1.5 + 3 * _controller.value, 0),
+        end: Alignment(-.5 + 3 * _controller.value, 0),
+        colors: const [Color(0xff302449), Color(0xff765a98), Color(0xff302449)],
+        stops: const [0.25, 0.5, 0.75],
+      ).createShader(bounds),
+      child: child,
+    ),
+    child: ListView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        _block(22, width: 150), const SizedBox(height: 14),
+        _block(142), const SizedBox(height: 14),
+        Row(children: [Expanded(child: _block(76)), const SizedBox(width: 9),
+          Expanded(child: _block(76)), const SizedBox(width: 9), Expanded(child: _block(76))]),
+        const SizedBox(height: 18), _block(18, width: 190),
+        const SizedBox(height: 10), _block(110), const SizedBox(height: 14),
+        _block(18, width: 145), const SizedBox(height: 10), _block(150),
+      ],
+    ),
+  );
+}
+
 class LitmatchApp extends StatelessWidget { const LitmatchApp({super.key});
   @override Widget build(BuildContext context)=>MaterialApp(title:'Mentor Litmatch',debugShowCheckedModeBanner:false,theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xffa45bff),brightness:Brightness.dark),useMaterial3:true,scaffoldBackgroundColor:const Color(0xff10091f),appBarTheme:const AppBarTheme(backgroundColor:Color(0xff170d2d),foregroundColor:Colors.white,elevation:0),cardTheme:CardThemeData(color:const Color(0xff21183f),elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.all(Radius.circular(20)),side:BorderSide(color:Color(0x337c54c9)))),snackBarTheme:const SnackBarThemeData(behavior:SnackBarBehavior.floating)),home:const Dashboard());
 }
@@ -124,6 +170,8 @@ class _DashboardState extends State<Dashboard> {
   String activeDateKey = '';
   final Map<String, String> _apiIcons = {};
   bool loading = true;
+  bool pageLoading = false;
+  Timer? _pageLoadingTimer;
   bool syncing = false;
   int candidateCount = 3;
   String syncStatus = 'Menunggu sinkronisasi';
@@ -154,6 +202,7 @@ class _DashboardState extends State<Dashboard> {
   void dispose() {
     _syncTimer?.cancel();
     _dayTimer?.cancel();
+    _pageLoadingTimer?.cancel();
     _httpClient.close(force: true);
     historySearch.dispose();
     super.dispose();
@@ -588,6 +637,15 @@ class _DashboardState extends State<Dashboard> {
       ),
     );
   }
+  void _selectPage(int index) {
+    if (index == selectedTab || pageLoading) return;
+    _pageLoadingTimer?.cancel();
+    setState(() { selectedTab = index; pageLoading = true; });
+    _pageLoadingTimer = Timer(const Duration(milliseconds: 480), () {
+      if (mounted) setState(() => pageLoading = false);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = counts;
@@ -602,10 +660,15 @@ class _DashboardState extends State<Dashboard> {
       body: loading
         ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
             CircularProgressIndicator(color: Color(0xffc18aff)), SizedBox(height: 14), Text('Menyiapkan Mentor Litmatch…')]))
-        : IndexedStack(index: selectedTab, children: pages),
+        : AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            child: pageLoading
+                ? const _PageLoadingSkeleton(key: ValueKey('page-skeleton'))
+                : KeyedSubtree(key: ValueKey('page-$selectedTab'), child: pages[selectedTab]),
+          ),
       bottomNavigationBar: loading ? null : NavigationBar(
         height: 68, backgroundColor: const Color(0xff1a1230),
-        selectedIndex: selectedTab, onDestinationSelected: (v) => setState(() => selectedTab = v),
+        selectedIndex: selectedTab, onDestinationSelected: _selectPage,
         destinations: const [
           NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard_rounded), label: 'Beranda'),
           NavigationDestination(icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights_rounded), label: 'Analisis'),
