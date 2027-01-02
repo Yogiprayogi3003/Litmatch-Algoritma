@@ -428,109 +428,121 @@ class _DashboardState extends State<Dashboard> {
   int get predictionHits => evaluatedPredictions.where((p) => p['hit'] == true).length;
   double get predictionAccuracy => evaluatedPredictions.isEmpty ? 0 : predictionHits / evaluatedPredictions.length;
   Map<String,int> get counts {final c={for(final s in symbols)s.id:0};for(final h in history){c[h.id]=(c[h.id]??0)+1;}return c;}
+  // Ensemble v2: transition Bayesian + recency + interval regularity.
+  // Frequency is deliberately capped at 8% so raw popularity cannot dominate.
+  // Scores are relative ranking indices, never calibrated probabilities.
   List<Map<String,dynamic>> get candidates {
     if (history.isEmpty) return [];
-    final n = history.length;
-    final totals = counts;
-    final positions = <String, List<int>>{for (final symbol in symbols) symbol.id: []};
+    final ordered = [...history]..sort((a, b) => a.time.compareTo(b.time));
+    final n = ordered.length;
+    final totals = {for (final s in symbols) s.id: 0};
+    final positions = <String, List<int>>{for (final s in symbols) s.id: []};
     for (var i = 0; i < n; i++) {
-      positions[history[i].id]!.add(i);
+      final id = ordered[i].id;
+      totals[id] = (totals[id] ?? 0) + 1;
+      positions[id]!.add(i);
     }
 
-    // Multi-window frequency: short-term changes are weighted more heavily,
-    // while longer windows reduce overreaction to a small number of rounds.
-    double windowFrequency(String id, int window) {
-      final length = n < window ? n : window;
-      if (length == 0) return 0;
-      final start = n - length;
-      final hits = positions[id]!.where((index) => index >= start).length;
-      return hits / length;
-    }
+    final recentStart = n > 40 ? n - 40 : 0;
+    final transitionStart = n > 160 ? n - 160 : 0;
+    final lastId = ordered.last.id;
+    final raw = <String, Map<String, double>>{};
 
-    final recentRaw = <String, double>{};
-    final transitionRaw = <String, double>{};
-    final intervalRaw = <String, double>{};
-    final stabilityRaw = <String, double>{};
-    final frequencyRaw = <String, double>{};
-
-    final lastId = history.last.id;
-    final transitionStart = n > 100 ? n - 100 : 0;
     for (final symbol in symbols) {
       final id = symbol.id;
-      final f10 = windowFrequency(id, 10);
-      final f30 = windowFrequency(id, 30);
-      final f100 = windowFrequency(id, 100);
-      frequencyRaw[id] = .50 * f10 + .30 * f30 + .20 * f100;
-
-      var recency = 0.0;
-      final recentStart = n > 30 ? n - 30 : 0;
+      // Exponentially weighted recent evidence; decay is intentionally modest.
+      var recencyMass = 0.0;
+      var recencyTotal = 0.0;
       for (var i = recentStart; i < n; i++) {
-        if (history[i].id == id) {
-          recency += pow(.88, n - 1 - i);
-        }
+        final weight = pow(.94, n - 1 - i);
+        recencyTotal += weight;
+        if (ordered[i].id == id) recencyMass += weight;
       }
-      recentRaw[id] = recency;
+      final recency = recencyTotal == 0 ? 0.0 : recencyMass / recencyTotal;
 
-      // Laplace smoothing prevents a zero score when transition samples are sparse.
-      var transitionHits = 1.0;
-      var transitionSamples = 8.0;
+      // Bayesian transition posterior with a symmetric Dirichlet prior.
+      // This avoids treating a tiny transition sample as a strong signal.
+      var transitionSamples = 0;
+      var transitionHits = 0;
       for (var i = transitionStart; i < n - 1; i++) {
-        if (history[i].id == lastId) {
-          transitionSamples += 1;
-          if (history[i + 1].id == id) transitionHits += 1;
+        if (ordered[i].id == lastId) {
+          transitionSamples++;
+          if (ordered[i + 1].id == id) transitionHits++;
         }
       }
-      transitionRaw[id] = transitionHits / transitionSamples;
+      const priorPerSymbol = 2.0;
+      final transition = (transitionHits + priorPerSymbol) /
+          (transitionSamples + priorPerSymbol * symbols.length);
 
-      // Compare the current gap with the recent average gap. Reliability rises
-      // only when there are enough observed intervals.
+      // Long-window Bayesian base rate, with weak influence in final ranking.
+      final windowStart = n > 100 ? n - 100 : 0;
+      final windowLength = n - windowStart;
+      final windowHits = positions[id]!.where((i) => i >= windowStart).length;
+      final frequency = (windowHits + 1.0) /
+          (windowLength + symbols.length);
+
+      // Inter-arrival regularity is treated as a weak descriptive feature,
+      // not as a claim that an "overdue" symbol is due to appear.
       final hits = positions[id]!;
-      if (hits.length < 3) {
-        intervalRaw[id] = 0.0;
-        stabilityRaw[id] = 0.0;
-      } else {
-        final recentHits = hits.length > 7 ? hits.sublist(hits.length - 7) : hits;
+      var interval = 0.0;
+      var stability = 0.0;
+      if (hits.length >= 4) {
+        final recentHits = hits.length > 8 ? hits.sublist(hits.length - 8) : hits;
         final gaps = <int>[];
         for (var i = 1; i < recentHits.length; i++) {
           gaps.add(recentHits[i] - recentHits[i - 1]);
         }
-        final averageGap = gaps.reduce((a, b) => a + b) / gaps.length;
-        final currentGap = n - 1 - hits.last;
-        final deviation = (currentGap - averageGap).abs() /
-            (averageGap < 1 ? 1 : averageGap);
-        intervalRaw[id] = (1.0 - deviation).clamp(0.0, 1.0).toDouble();
-
-        final mean = averageGap;
-        final variance = gaps
-            .map((gap) => (gap - mean) * (gap - mean))
+        final mean = gaps.reduce((a, b) => a + b) / gaps.length;
+        final variance = gaps.map((g) => (g - mean) * (g - mean))
             .fold<double>(0, (sum, value) => sum + value) / gaps.length;
-        final coefficient = mean <= 0 ? 1.0 : math.sqrt(variance) / mean;
-        stabilityRaw[id] = (1.0 / (1.0 + coefficient)).clamp(0.0, 1.0).toDouble()
-            * (gaps.length / 6.0).clamp(0.0, 1.0);
+        final cv = mean <= 0 ? 1.0 : math.sqrt(variance) / mean;
+        stability = (1 / (1 + cv)).clamp(0.0, 1.0).toDouble();
+        final currentGap = n - 1 - hits.last;
+        final relativeDeviation = mean <= 0 ? 1.0 : (currentGap - mean).abs() / mean;
+        interval = (1 / (1 + relativeDeviation)).clamp(0.0, 1.0).toDouble();
+        // Reliability increases gradually with the number of observed gaps.
+        final reliability = ((gaps.length - 1) / 6).clamp(0.0, 1.0).toDouble();
+        interval *= reliability;
+        stability *= reliability;
       }
+
+      raw[id] = {
+        'recency': recency,
+        'transition': transition,
+        'frequency': frequency,
+        'interval': interval,
+        'stability': stability,
+      };
     }
 
-    double normalized(Map<String, double> values, String id) {
-      final maxValue = values.values.fold<double>(0.000001,
-          (a, b) => a > b ? a : b);
-      return values[id]! / maxValue;
+    double normalized(String feature, String id) {
+      final values = raw.values.map((v) => v[feature] ?? 0.0).toList();
+      final total = values.fold<double>(0, (a, b) => a + b);
+      if (total <= 0) return 1 / symbols.length;
+      return (raw[id]![feature] ?? 0.0) / total;
     }
 
     final out = symbols.map((symbol) {
       final id = symbol.id;
-      final recencyScore = normalized(recentRaw, id);
-      final transitionScore = normalized(transitionRaw, id);
-      final frequencyScore = normalized(frequencyRaw, id);
-      final patternScore = intervalRaw[id]!;
-      final stabilityScore = stabilityRaw[id]!;
-      // This is a ranking index, not a probability of the next outcome.
-      final score = .28 * recencyScore + .27 * transitionScore +
-          .25 * frequencyScore + .12 * patternScore + .08 * stabilityScore;
+      final recencyScore = normalized('recency', id);
+      final transitionScore = normalized('transition', id);
+      final frequencyScore = normalized('frequency', id);
+      final intervalScore = raw[id]!['interval']!;
+      final stabilityScore = raw[id]!['stability']!;
+
+      // Frequency contributes only 8%; no tie-break on historical count.
+      final score = .30 * transitionScore +
+          .28 * recencyScore +
+          .14 * intervalScore +
+          .10 * stabilityScore +
+          .08 * frequencyScore +
+          .10 / symbols.length;
+
       return {
         'item': symbol,
         'score': score,
-        'count': totals[id],
-        'pattern': patternScore,
+        'count': totals[id] ?? 0,
+        'pattern': intervalScore,
         'recency': recencyScore,
         'transition': transitionScore,
         'frequency': frequencyScore,
@@ -538,11 +550,8 @@ class _DashboardState extends State<Dashboard> {
       };
     }).toList();
 
-    out.sort((a, b) {
-      final scoreOrder = (b['score'] as double).compareTo(a['score'] as double);
-      if (scoreOrder != 0) return scoreOrder;
-      return (b['count'] as int).compareTo(a['count'] as int);
-    });
+    out.sort((a, b) =>
+        (b['score'] as double).compareTo(a['score'] as double));
     return out.take(candidateCount).toList();
   }
   double pow(double a,int b){var x=1.0;for(var i=0;i<b;i++)x*=a;return x;}
