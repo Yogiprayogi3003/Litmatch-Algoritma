@@ -171,6 +171,7 @@ class _DashboardState extends State<Dashboard> {
   final Map<String, String> _apiIcons = {};
   bool loading = true;
   bool pageLoading = false;
+  bool pageRefreshLoading = false;
   Timer? _pageLoadingTimer;
   bool syncing = false;
   int candidateCount = 3;
@@ -399,7 +400,7 @@ class _DashboardState extends State<Dashboard> {
           ])),
           IconButton(
             tooltip: syncing ? 'Sedang memperbarui' : 'Refresh sekarang',
-            onPressed: syncing ? null : _syncFromBatuice,
+            onPressed: syncing || pageRefreshLoading ? null : _refreshWithShimmer,
             icon: AnimatedSwitcher(
               duration: const Duration(milliseconds: 180),
               child: syncing
@@ -637,6 +638,17 @@ class _DashboardState extends State<Dashboard> {
       ),
     );
   }
+  Future<void> _refreshWithShimmer() async {
+    if (pageRefreshLoading || syncing || !mounted) return;
+    setState(() => pageRefreshLoading = true);
+    try {
+      await _syncFromBatuice();
+      await Future.delayed(const Duration(milliseconds: 450));
+    } finally {
+      if (mounted) setState(() => pageRefreshLoading = false);
+    }
+  }
+
   void _selectPage(int index) {
     if (index == selectedTab || pageLoading) return;
     _pageLoadingTimer?.cancel();
@@ -681,8 +693,17 @@ class _DashboardState extends State<Dashboard> {
   Widget _shell(List<Widget> children) => Container(
     decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
       colors: [Color(0xff1d1037), Color(0xff10091f), Color(0xff0c1026)])),
-    child: RefreshIndicator(color: const Color(0xffc18aff), onRefresh: _syncFromBatuice,
-      child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(16), children: children)));
+    child: RefreshIndicator(
+      color: const Color(0xffc18aff),
+      onRefresh: _refreshWithShimmer,
+      child: pageRefreshLoading
+          ? const _PageLoadingSkeleton()
+          : ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              children: children,
+            ),
+    ));
 
   Widget _dashboardPage(Map<String,int> c, List<Map<String,dynamic>> p) => _shell([
     Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(
@@ -814,7 +835,7 @@ class _DashboardState extends State<Dashboard> {
       Text(syncStatus.startsWith('Gagal')?'API tidak tersedia':'API Batuice '+(lastSync==null?'memeriksa':'online'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
       Text('Refresh '+refreshSeconds.toString()+'s • Gagal berturut-turut: '+failedSyncs.toString()+' • Latensi: '+(lastLatency?.inMilliseconds??0).toString()+' ms',style:const TextStyle(fontSize:10,color:Colors.white60)),
     ])),
-    IconButton(tooltip:'Coba lagi',onPressed:syncing?null:_syncFromBatuice,icon:const Icon(Icons.refresh_rounded)),
+    IconButton(tooltip:'Coba lagi',onPressed:syncing||pageRefreshLoading?null:_refreshWithShimmer,icon:const Icon(Icons.refresh_rounded)),
   ])));
 
   Future<void> _pickHistoryDate() async {
