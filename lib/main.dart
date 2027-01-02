@@ -780,7 +780,7 @@ class _DashboardState extends State<Dashboard> {
     final p = candidates;
     final pages = [_dashboardPage(c, p), _analysisPage(c), _historyPage(), _settingsPage()];
     return Scaffold(
-      appBar: AppBar(title: const Text('✨ Mentor Litmatch', style: TextStyle(fontWeight: FontWeight.w900)),
+      appBar: loading || !startupOnline ? null : AppBar(title: const Text('✨ Mentor Litmatch', style: TextStyle(fontWeight: FontWeight.w900)),
         actions: [
           IconButton(tooltip: 'Aktifkan floating bubble', onPressed: _enableFloatingBubble, icon: const Icon(Icons.bubble_chart_rounded)),
           IconButton(tooltip: 'Hentikan floating bubble', onPressed: _disableFloatingBubble, icon: const Icon(Icons.stop_circle_outlined)),
@@ -796,7 +796,7 @@ class _DashboardState extends State<Dashboard> {
                 ? const _PageLoadingSkeleton(key: ValueKey('page-skeleton'))
                 : KeyedSubtree(key: ValueKey('page-$selectedTab'), child: pages[selectedTab]),
           ),
-      bottomNavigationBar: loading ? null : NavigationBar(
+      bottomNavigationBar: loading || !startupOnline ? null : NavigationBar(
         height: 68, backgroundColor: const Color(0xff1a1230),
         selectedIndex: selectedTab, onDestinationSelected: _selectPage,
         destinations: const [
