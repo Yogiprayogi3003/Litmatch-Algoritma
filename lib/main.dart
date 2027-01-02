@@ -766,6 +766,49 @@ class _DashboardState extends State<Dashboard> {
       Text(s.name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:9,color:Colors.white60)),
     ])).toList())));
 
+  Widget _weeklySummaryCard() {
+    final cutoff = DateTime.now().subtract(const Duration(days: 6));
+    final allEntries = <ResultEntry>[
+      ...history,
+      ...archives.values.expand((entries) => entries),
+    ].where((entry) =>
+      !DateTime.fromMillisecondsSinceEpoch(entry.time).isBefore(
+        DateTime(cutoff.year, cutoff.month, cutoff.day),
+      )).toList();
+    final weeklyCounts = {for (final symbol in symbols) symbol.id: 0};
+    for (final entry in allEntries) {
+      weeklyCounts[entry.id] = (weeklyCounts[entry.id] ?? 0) + 1;
+    }
+    final ranked = [...symbols]
+      ..sort((a, b) => (weeklyCounts[b.id] ?? 0).compareTo(weeklyCounts[a.id] ?? 0));
+    final top = allEntries.isEmpty ? null : ranked.first;
+    final active = weeklyCounts.values.where((value) => value > 0).length;
+    return Card(child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.date_range_rounded, color: Color(0xff65e5f0)),
+          const SizedBox(width: 8),
+          const Expanded(child: Text('Ringkasan 7 hari', style: TextStyle(fontWeight: FontWeight.w900))),
+          Text('${allEntries.length} ronde', style: const TextStyle(fontSize: 11, color: Colors.white70)),
+        ]),
+        const SizedBox(height: 12),
+        Row(children: [
+          _stat('SIMBOL AKTIF', '$active/8'),
+          _stat('TERBANYAK', top?.emoji ?? '—'),
+          _stat('TOTAL DATA', allEntries.length.toString()),
+        ]),
+        const SizedBox(height: 8),
+        Text(
+          top == null
+            ? 'Belum ada data pada rentang 7 hari terakhir.'
+            : 'Simbol terbanyak: ${top.name} (${weeklyCounts[top.id]} kali). Ringkasan dihitung dari riwayat aktif dan arsip.',
+          style: const TextStyle(fontSize: 10, color: Colors.white60),
+        ),
+      ]),
+    ));
+  }
+
   Widget _analysisPage(Map<String,int> c) {
     final ranked=[...symbols]..sort((a,b)=>(c[b.id]??0).compareTo(c[a.id]??0));
     final maxValue=c.values.fold<int>(1,(a,b)=>a>b?a:b);
@@ -782,6 +825,8 @@ class _DashboardState extends State<Dashboard> {
       ]))),
       const SizedBox(height:8),Text('Total ronde: '+history.length.toString()+' • Arsip: '+archives.length.toString()+' hari',style:const TextStyle(color:Colors.white60,fontSize:11)),
       const SizedBox(height:14), _predictionPerformanceCard(),
+      const SizedBox(height: 12),
+      _weeklySummaryCard(),
       const Text('Grafik menunjukkan frekuensi historis, bukan peluang prediksi. Hasil sebelumnya tidak menjamin hasil berikutnya.',style:TextStyle(color:Colors.white54,fontSize:10)),
     ]);
   }
